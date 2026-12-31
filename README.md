@@ -1,5 +1,9 @@
 # phonenumber (Pure Blood)
 
+<!-- blood-libs:install:start -->
+> **Install (Blood `v0.0.26`):** `blood pkg add github:Blood-Libs/phonenumber@v0.1.0` · Pure Blood (`caps: []`, `0 unsafe`, native + freestanding `wasm32-unknown-unknown`).
+<!-- blood-libs:install:end -->
+
 Pure **Blood `v0.0.26`** port of [`phonenumber 0.3.10+9.0.33`](https://github.com/whisperfish/rust-phonenumber) powered by Google `libphonenumber 9.0.33` metadata: international phone number parsing, validation, classification, and formatting (**E.164**, **International**, **National**, and **RFC 3966**).
 
 - **100% pure Blood:** `caps: []`, `0 unsafe`, `0 extern service`, `0` external dependencies (`std` only), freestanding `wasm32-unknown-unknown` compatible.
@@ -66,6 +70,27 @@ blood check
 blood lint
 blood test --engine vm
 ```
+
+<!-- blood-libs:benchmarks:start -->
+## Benchmarks (Blood `v0.0.26` / pkg `v0.1.0` vs Rust `1.101`)
+
+Measured on Linux x86_64 (AMD Ryzen 9 9950X3D, Ubuntu 24.04 Docker, Clang 18.1.3, LLD/`wasm-ld` 18.1.3, `rustc 1.101.0`, Node.js v22.24.0 V8, `wasm-opt` 108, `gzip -9 -n`) against `phonenumber` 0.3.10+9.0.33 using identical fixtures, identical FNV-1a 64-bit output checksums (`10806112247199027974`), ABBA interleaving, and `5×` liveness gates. Full harness and all 340 libraries: [`Blood-Libs/benchmarks`](https://github.com/Blood-Libs/benchmarks).
+
+**Workload:** Workload `337-phonenumber` — International Phone Number Parsing, Validation & 4-Mode Formatting (`phonenumber`)
+
+| Metric | Blood `v0.0.26` (`0 unsafe`) | Rust `1.101` (`lto=fat`) | Comparison |
+|---|---:|---:|---|
+| **Native x86_64 speed** (median, 15 ABBA) | 0.541 ms/call | 933.717 ms/call | **Blood 1725.59× faster** |
+| **Native Peak RSS** (`/usr/bin/time -v`) | 1704 KiB | 23572 KiB | -93% |
+| **Native ELF binary** (stripped release) | 302.8 KiB | 2943.2 KiB | -90% |
+| **Release build time** (cold) | 2.1s | 19.7s | 9.4× faster Blood build |
+| **WASM32 speed** (Node V8, 0 host imports) | 1.043 ms/call | 1221.180 ms/call | **Blood 1170.27× faster** |
+| **WASM32 `speed` size** (raw / `gzip -9 -n`) | 172.2 KiB / **75.6 KiB** | 2129.7 KiB / 582.1 KiB | -87% gzip |
+| **WASM32 `size + wasm-opt -Oz`** (raw / gz) | 145.2 KiB / **71.8 KiB** | 1770.3 KiB / 500.3 KiB | -86% gzip |
+| **Native LLVM test suite** (`--engine native`) | `ok listed=0 picked=17 executed=17 passed=17 failed=0 skipped=0 refused=0` (1.20s) | — | 0 failed, 0 refused |
+
+> **Honest note:** **Blood is 1725.59× faster natively** (`0.541 ms` vs `933.717 ms`) and **Blood is 1170.27× faster in WASM32** (-86% `Oz` gz), with `0 unsafe`, `caps: []`, -90% native ELF, and -93% Peak RSS.
+<!-- blood-libs:benchmarks:end -->
 
 ## License & Attribution
 

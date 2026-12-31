@@ -1,0 +1,540 @@
+/// RFC 3966 `tel:` URI scanner, natural-language phone extractor, extension
+/// parser, and alpha/Unicode-digit normalizer — strictly zero heap allocations.
+namespace phonenumber
+
+/// Byte span `(start, end)` inside an input slice.
+@derive(Copy, Eq, Show)
+priv struct Span {
+    priv start: u64,
+    priv end: u64,
+    priv present: bool,
+}
+
+priv fn span_none() -> Span {
+    Span { start: 0u64, end: 0u64, present: false }
+}
+
+priv fn span_some(start: u64, end: u64) -> Span {
+    Span { start: start, end: end, present: true }
+}
+
+/// Extracted raw spans from either RFC 3966 or natural-language input.
+@derive(Eq, Show)
+priv struct RawParsed {
+    priv national: Span,
+    priv prefix: Span,
+    priv extension: Span,
+}
+
+/// ITU-T E.161 vanity letter-to-digit mapping (`A-C -> 2`, ..., `W-Z -> 9`).
+@inline(always)
+priv fn alpha_to_digit(b: u8) -> Option<u8> {
+    let u: u8 = if b >= 97u8 && b <= 122u8 { b - 32u8 } else { b }
+    if u < 65u8 || u > 90u8 {
+        return .None
+    }
+    if u <= 67u8 { return .Some(50u8) } // ABC -> 2
+    if u <= 70u8 { return .Some(51u8) } // DEF -> 3
+    if u <= 73u8 { return .Some(52u8) } // GHI -> 4
+    if u <= 76u8 { return .Some(53u8) } // JKL -> 5
+    if u <= 79u8 { return .Some(54u8) } // MNO -> 6
+    if u <= 83u8 { return .Some(55u8) } // PQRS -> 7
+    if u <= 86u8 { return .Some(56u8) } // TUV -> 8
+    .Some(57u8) // WXYZ -> 9
+}
+
+/// Normalize Unicode/fullwidth decimal digits and vanity ASCII letters into `dst`,
+/// discarding non-digit/non-alpha punctuation. Returns normalized length written.
+priv fn normalize_digits_into(src: [u8], mut dst: [u8; 64]) -> u64 {
+    let n: u64 = src.len()
+    let i: u64 = 0u64
+    let out: u64 = 0u64
+    while i < n {
+        let dec: (u32, u64) = decode_utf8(src, i)
+        let cp: u32 = dec.0
+        i += dec.1
+        match scalar_to_ascii_digit(cp) {
+            .Some(d) => {
+                if out < 64u64 {
+                    dst[out] = d
+                    out += 1u64
+                }
+            },
+            .None => {
+                if cp < 128u32 {
+                    if alpha_to_digit(cp.to_u8()) is .Some(d) {
+                        if out < 64u64 {
+                            dst[out] = d
+                            out += 1u64
+                        }
+                    }
+                }
+            },
+        }
+    }
+    out
+}
+
+/// Normalize an extension slice (up to 40 bytes) into a fixed `[u8; 40]` buffer.
+priv fn normalize_ext_into(src: [u8], mut dst: [u8; 40]) -> u8 {
+    let n: u64 = src.len()
+    let i: u64 = 0u64
+    let out: u64 = 0u64
+    while i < n {
+        let dec: (u32, u64) = decode_utf8(src, i)
+        let cp: u32 = dec.0
+        i += dec.1
+        match scalar_to_ascii_digit(cp) {
+            .Some(d) => {
+                if out < 40u64 {
+                    dst[out] = d
+                    out += 1u64
+                }
+            },
+            .None => {
+                if cp < 128u32 {
+                    if alpha_to_digit(cp.to_u8()) is .Some(d) {
+                        if out < 40u64 {
+                            dst[out] = d
+                            out += 1u64
+                        }
+                    }
+                }
+            },
+        }
+    }
+    out.to_u8()
+}
+
+// ---------------------------------------------------------------------------
+// RFC 3966 `tel:` URI Parser (Exact port of `src/parser/rfc3966.rs`)
+// ---------------------------------------------------------------------------
+
+@inline(always)
+priv fn rfc_is_sep(b: u8) -> bool {
+    b == 45u8 || b == 46u8 || b == 40u8 || b == 41u8 // - . ( )
+}
+
+@inline(always)
+priv fn rfc_is_hex_or_digit(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8)
+        || (b >= 65u8 && b <= 70u8)
+        || (b >= 97u8 && b <= 102u8)
+}
+
+@inline(always)
+priv fn rfc_is_alnum(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8)
+        || (b >= 65u8 && b <= 90u8)
+        || (b >= 97u8 && b <= 122u8)
+}
+
+@inline(always)
+priv fn rfc_is_pname(b: u8) -> bool {
+    rfc_is_alnum(b) || b == 45u8
+}
+
+@inline(always)
+priv fn rfc_is_pchar(b: u8) -> bool {
+    rfc_is_alnum(b)
+        || b == 45u8 || b == 95u8 || b == 46u8 || b == 33u8 || b == 126u8
+        || b == 42u8 || b == 39u8 || b == 40u8 || b == 41u8
+        || b == 91u8 || b == 93u8 || b == 47u8 || b == 58u8 || b == 38u8
+        || b == 43u8 || b == 36u8
+}
+
+@inline(always)
+priv fn bytes_eq_ascii(b: [u8], s: u64, e: u64, lit: [u8]) -> bool {
+    if e - s != lit.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    let n: u64 = lit.len()
+    while i < n {
+        if b[s + i] != lit[i] {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn parse_rfc3966(b: [u8]) -> Option<RawParsed> {
+    let n: u64 = b.len()
+    // Per RFC 3966 / upstream `rfc3966.rs`: spaces are forbidden.
+    let si: u64 = 0u64
+    while si < n {
+        if b[si] == 32u8 {
+            return .None
+        }
+        si += 1u64
+    }
+
+    let pos: u64 = 0u64
+    // Optional case-insensitive "tel:"
+    if n >= 4u64 {
+        let c0: u8 = ascii_upper_byte(b[0u64])
+        let c1: u8 = ascii_upper_byte(b[1u64])
+        let c2: u8 = ascii_upper_byte(b[2u64])
+        if c0 == 84u8 && c1 == 69u8 && c2 == 76u8 && b[3u64] == 58u8 {
+            pos = 4u64
+        }
+    }
+
+    // Optional prefix: '+' followed by >= 1 non-separator chars, stopping at separator
+    let pre: Span = span_none()
+    if pos < n && b[pos] == 43u8 {
+        let p_start: u64 = pos + 1u64
+        let p_end: u64 = p_start
+        while p_end < n && !rfc_is_sep(b[p_end]) {
+            let dec: (u32, u64) = decode_utf8(b, p_end)
+            p_end += dec.1
+        }
+        if p_end > p_start && p_end < n && rfc_is_sep(b[p_end]) {
+            pre = span_some(p_start, p_end)
+            pos = p_end
+        }
+    }
+
+    // National part: take_while1(digit | separator)
+    let nat_start: u64 = pos
+    while pos < n && (rfc_is_hex_or_digit(b[pos]) || rfc_is_sep(b[pos])) {
+        pos += 1u64
+    }
+    if pos == nat_start {
+        return .None
+    }
+    let nat: Span = span_some(nat_start, pos)
+
+    // `check`: must be EOF or ';'
+    if pos < n && b[pos] != 59u8 {
+        return .None
+    }
+
+    // Optional `;key=value` parameters
+    let pc_span: Span = span_none()
+    let ext_span: Span = span_none()
+    while pos < n && b[pos] == 59u8 {
+        let k_start: u64 = pos + 1u64
+        let k_end: u64 = k_start
+        while k_end < n && rfc_is_pname(b[k_end]) {
+            k_end += 1u64
+        }
+        if k_end >= n || b[k_end] != 61u8 {
+            break
+        }
+        let v_start: u64 = k_end + 1u64
+        let v_end: u64 = v_start
+        while v_end < n && rfc_is_pchar(b[v_end]) {
+            v_end += 1u64
+        }
+        if bytes_eq_ascii(b, k_start, k_end, b"phone-context") {
+            let adj_s: u64 = if v_start < v_end && b[v_start] == 43u8 { v_start + 1u64 } else { v_start }
+            pc_span = span_some(adj_s, v_end)
+        } else if bytes_eq_ascii(b, k_start, k_end, b"ext") {
+            ext_span = span_some(v_start, v_end)
+        }
+        pos = v_end
+    }
+
+    let final_pre: Span = if pre.present { pre } else { pc_span }
+    .Some(RawParsed { national: nat, prefix: final_pre, extension: ext_span })
+}
+
+// ---------------------------------------------------------------------------
+// Natural-Language Extractor & Extension Matcher (Port of `helper.rs` + `natural.rs`)
+// ---------------------------------------------------------------------------
+
+priv fn is_letter_or_number_or_hash(cp: u32) -> bool {
+    if cp == 0x23u32 { return true } // '#'
+    if scalar_to_ascii_digit(cp).is_some() { return true }
+    if is_ascii_alpha(cp) { return true }
+    // Common Unicode letter ranges (Latin-1/Ext, Greek, Cyrillic, Hebrew, Arabic, CJK)
+    if (cp >= 0x00C0u32 && cp <= 0x02AFu32) && cp != 0x00D7u32 && cp != 0x00F7u32 { return true }
+    if cp >= 0x0370u32 && cp <= 0x052Fu32 { return true }
+    if cp >= 0x0590u32 && cp <= 0x06FFu32 { return true }
+    if cp >= 0x3040u32 && cp <= 0x9FFFu32 { return true }
+    if cp >= 0xAC00u32 && cp <= 0xD7AFu32 { return true }
+    false
+}
+
+/// Extract a candidate phone number span from free-form text (port of `helper::extract`).
+priv fn extract_natural_span(b: [u8]) -> Option<Span> {
+    let n: u64 = b.len()
+    // 1. Find first VALID_START_CHAR (`+`, `＋`, or decimal digit).
+    let start: u64 = n
+    let i: u64 = 0u64
+    while i < n {
+        let dec: (u32, u64) = decode_utf8(b, i)
+        if is_plus_scalar(dec.0) || scalar_to_ascii_digit(dec.0).is_some() {
+            start = i
+            break
+        }
+        i += dec.1
+    }
+    if start >= n {
+        return .None
+    }
+
+    // 2. Strip trailing UNWANTED_END_CHARS (keep up through the last letter/number/'#').
+    let end: u64 = start
+    let j: u64 = start
+    while j < n {
+        let dec: (u32, u64) = decode_utf8(b, j)
+        j += dec.1
+        if is_letter_or_number_or_hash(dec.0) {
+            end = j
+        }
+    }
+
+    // 3. Truncate at first SECOND_NUMBER_START (`[\\/] *x`).
+    let k: u64 = start
+    while k < end {
+        if b[k] == 47u8 || b[k] == 92u8 {
+            let m: u64 = k + 1u64
+            while m < end && b[m] == 32u8 {
+                m += 1u64
+            }
+            if m < end && b[m] == 120u8 {
+                end = k
+                break
+            }
+        }
+        k += 1u64
+    }
+
+    if end <= start {
+        return .None
+    }
+    .Some(span_some(start, end))
+}
+
+@derive(Copy, Eq, Show)
+priv enum ExtOutcome {
+    None,
+    Found { cut: u64, ext_start: u64, ext_end: u64 },
+    BadGroup,
+}
+
+@inline(always)
+priv fn ascii_lower_byte(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+priv fn match_ascii_ci(b: [u8], pos: u64, end: u64, pat: [u8]) -> bool {
+    let plen: u64 = pat.len()
+    if pos + plen > end {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < plen {
+        if ascii_lower_byte(b[pos + i]) != pat[i] {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+/// Match `(\p{Nd}{min_d,max_d})` optionally followed by `#` right to `end`.
+priv fn match_ext_digits_to_end(b: [u8], pos: u64, end: u64, min_d: u64, max_d: u64, req_hash: bool, allow_hash: bool) -> Option<(u64, u64)> {
+    let d_start: u64 = pos
+    let p: u64 = pos
+    let cnt: u64 = 0u64
+    while p < end && cnt < max_d {
+        let dec: (u32, u64) = decode_utf8(b, p)
+        if scalar_to_ascii_digit(dec.0).is_some() {
+            p += dec.1
+            cnt += 1u64
+        } else {
+            break
+        }
+    }
+    let d_end: u64 = p
+    if cnt < min_d {
+        return .None
+    }
+    if req_hash {
+        if p < end && b[p] == 35u8 && p + 1u64 == end {
+            return .Some((d_start, d_end))
+        }
+        return .None
+    }
+    if p == end {
+        return .Some((d_start, d_end))
+    }
+    if allow_hash && b[p] == 35u8 && p + 1u64 == end {
+        return .Some((d_start, d_end))
+    }
+    .None
+}
+
+/// Match the tail after the indicator token in EXTN Branch 2: `[:.\uFF0E]?[ \u00A0\t,-]*(\p{Nd}{0,7})#?$`.
+priv fn match_ext_branch2_tail(b: [u8], pos0: u64, end: u64) -> Option<(u64, u64)> {
+    let p: u64 = pos0
+    if p < end {
+        let dec: (u32, u64) = decode_utf8(b, p)
+        if dec.0 == 0x3Au32 || dec.0 == 0x2Eu32 || dec.0 == 0xFF0Eu32 {
+            p += dec.1
+        }
+    }
+    while p < end {
+        let dec: (u32, u64) = decode_utf8(b, p)
+        let cp: u32 = dec.0
+        if cp == 0x20u32 || cp == 0x00A0u32 || cp == 0x09u32 || cp == 0x2Cu32 || cp == 0x2Du32 {
+            p += dec.1
+        } else {
+            break
+        }
+    }
+    match_ext_digits_to_end(b, p, end, 0u64, 7u64, false, true)
+}
+
+/// Try matching an indicator token of EXTN Branch 2 starting at `p`. Returns end offset after indicator.
+priv fn match_ext_indicator(b: [u8], p: u64, end: u64) -> Option<u64> {
+    if p >= end {
+        return .None
+    }
+    // `e?xt(?:ensi(?:o\u0301?|\u00F3))?n?`
+    let after_xt: u64 = 0u64
+    if match_ascii_ci(b, p, end, b"ext") {
+        after_xt = p + 3u64
+    } else if match_ascii_ci(b, p, end, b"xt") {
+        after_xt = p + 2u64
+    }
+    if after_xt > 0u64 {
+        let q: u64 = after_xt
+        if match_ascii_ci(b, q, end, b"ensi") {
+            let r: u64 = q + 4u64
+            if r < end {
+                let dec: (u32, u64) = decode_utf8(b, r)
+                if dec.0 == 0x6Fu32 || dec.0 == 0x4Fu32 {
+                    r += dec.1
+                    if r < end {
+                        let d2: (u32, u64) = decode_utf8(b, r)
+                        if d2.0 == 0x0301u32 { r += d2.1 }
+                    }
+                    q = r
+                } else if dec.0 == 0x00F3u32 || dec.0 == 0x00D3u32 {
+                    q = r + dec.1
+                }
+            }
+        }
+        if q < end && ascii_lower_byte(b[q]) == 110u8 {
+            q += 1u64
+        }
+        return .Some(q)
+    }
+    // `int` / `anexo`
+    if match_ascii_ci(b, p, end, b"int") { return .Some(p + 3u64) }
+    if match_ascii_ci(b, p, end, b"anexo") { return .Some(p + 5u64) }
+    // Single-char symbols: `[,;x\uFF58#\uFF03~\uFF5E]`
+    let dec: (u32, u64) = decode_utf8(b, p)
+    let cp: u32 = dec.0
+    if cp == 0x2Cu32 || cp == 0x3Bu32 || cp == 0x78u32 || cp == 0x58u32
+        || cp == 0xFF58u32 || cp == 0x23u32 || cp == 0xFF03u32
+        || cp == 0x7Eu32 || cp == 0xFF5Eu32
+    {
+        return .Some(p + dec.1)
+    }
+    // Fullwidth `ｅ?ｘｔｎ?` or `ｉｎｔ`
+    if cp == 0xFF45u32 || cp == 0xFF58u32 {
+        let q: u64 = if cp == 0xFF45u32 { p + dec.1 } else { p }
+        if q < end {
+            let d1: (u32, u64) = decode_utf8(b, q)
+            if d1.0 == 0xFF58u32 && q + d1.1 < end {
+                let d2: (u32, u64) = decode_utf8(b, q + d1.1)
+                if d2.0 == 0xFF54u32 {
+                    let r: u64 = q + d1.1 + d2.1
+                    if r < end {
+                        let d3: (u32, u64) = decode_utf8(b, r)
+                        if d3.0 == 0xFF4Eu32 { r += d3.1 }
+                    }
+                    return .Some(r)
+                }
+            }
+        }
+    }
+    if cp == 0xFF49u32 && p + dec.1 < end {
+        let d1: (u32, u64) = decode_utf8(b, p + dec.1)
+        if d1.0 == 0xFF4Eu32 && p + dec.1 + d1.1 < end {
+            let d2: (u32, u64) = decode_utf8(b, p + dec.1 + d1.1)
+            if d2.0 == 0xFF54u32 {
+                return .Some(p + dec.1 + d1.1 + d2.1)
+            }
+        }
+    }
+    .None
+}
+
+/// Find leftmost `EXTN_PATTERN` match anchored to `end` inside `b[start..end]`.
+priv fn find_natural_extension(b: [u8], start: u64, end: u64) -> ExtOutcome {
+    let cur: u64 = start
+    while cur < end {
+        // Branch 1: `;ext=(\p{Nd}{0,7})$`
+        if match_ascii_ci(b, cur, end, b";ext=") {
+            if match_ext_digits_to_end(b, cur + 5u64, end, 0u64, 7u64, false, false).is_some() {
+                return .BadGroup
+            }
+        }
+        // Branch 2: `[ \u00A0\t,]*<indicator><tail>$`
+        let p: u64 = cur
+        let last_comma: u64 = end
+        while p < end {
+            let dec: (u32, u64) = decode_utf8(b, p)
+            let cp: u32 = dec.0
+            if cp == 0x20u32 || cp == 0x00A0u32 || cp == 0x09u32 {
+                p += dec.1
+            } else if cp == 0x2Cu32 {
+                last_comma = p
+                p += dec.1
+            } else {
+                break
+            }
+        }
+        if match_ext_indicator(b, p, end) is .Some(after_ind) {
+            if match_ext_branch2_tail(b, after_ind, end) is .Some(ext_pair) {
+                return .Found { cut: cur, ext_start: ext_pair.0, ext_end: ext_pair.1 }
+            }
+        }
+        if last_comma < end && last_comma + 1u64 == p {
+            // Backtrack 1 comma so the comma itself acts as the symbol indicator.
+            if match_ext_branch2_tail(b, p, end) is .Some(ext_pair) {
+                return .Found { cut: cur, ext_start: ext_pair.0, ext_end: ext_pair.1 }
+            }
+        }
+        // Branch 3: `[- ]+(\p{Nd}{1,5})#$`
+        if b[cur] == 45u8 || b[cur] == 32u8 {
+            let q: u64 = cur + 1u64
+            while q < end && (b[q] == 45u8 || b[q] == 32u8) {
+                q += 1u64
+            }
+            if match_ext_digits_to_end(b, q, end, 1u64, 5u64, true, false).is_some() {
+                return .BadGroup
+            }
+        }
+        let step: (u32, u64) = decode_utf8(b, cur)
+        cur += step.1
+    }
+    .None
+}
+
+/// Natural-language parser (exact port of `src/parser/natural.rs`).
+priv fn parse_natural(b: [u8]) -> RawParsed fails { ParseError } {
+    let .Some(ext_span) = extract_natural_span(b) else {
+        fail .NoNumber
+    }
+    match find_natural_extension(b, ext_span.start, ext_span.end) {
+        .BadGroup => fail .NoNumber,
+        .Found { cut, ext_start, ext_end } => RawParsed {
+            national: span_some(ext_span.start, cut),
+            prefix: span_none(),
+            extension: span_some(ext_start, ext_end),
+        },
+        .None => RawParsed {
+            national: ext_span,
+            prefix: span_none(),
+            extension: span_none(),
+        },
+    }
+}

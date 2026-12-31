@@ -1,0 +1,365 @@
+/// International phone number formatter supporting E.164, International, National,
+/// and RFC 3966 (`tel:`) modes — with strictly zero-allocation `format_into` / `format_fixed_into`.
+namespace phonenumber
+
+/// Check whether a byte inside a formatted national string is a separator collapsed to `'-'` in RFC 3966.
+@inline(always)
+priv fn is_rfc3966_sep(b: u8) -> bool {
+    b == 0x20u8 // ' '
+        || b == 0x2Du8 // '-'
+        || b == 0x28u8 // '('
+        || b == 0x29u8 // ')'
+        || b == 0x2Eu8 // '.'
+        || b == 0x2Fu8 // '/'
+        || b == 0x5Bu8 // '['
+        || b == 0x5Du8 // ']'
+        || b == 0x7Eu8 // '~'
+        || b == 0x78u8 // 'x'
+}
+
+/// Select the matching `FormatInfo` rule for `(ti, national, is_national_mode)`,
+/// matching upstream `formatter::formatter`.
+priv fn select_format(ti: u16, national: [u8], is_national: bool) -> Option<FormatInfo> {
+    let start: u64 = terr_fmt_start(ti)
+    let count: u64 = terr_fmt_count(ti)
+    let use_nat_list: bool = is_national || !terr_has_intl_fmts(ti)
+    let i: u64 = 0u64
+    while i < count {
+        let f: FormatInfo = read_format(start + i)
+        if use_nat_list || f.intl_fmt_id != TMPL_NONE {
+            if f.ld_pat_id == PAT_NONE {
+                return .Some(f)
+            }
+            if pat_matches_prefix(f.ld_pat_id, national) && pat_matches_full(f.pat_id, national) {
+                return .Some(f)
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Expand a `nationalPrefixFormattingRule` or `carrierCodeFormattingRule` (`transform`)
+/// into the first `$d` placeholder of `base_fmt`, writing the effective template into `eff_buf`.
+/// Returns the length written to `eff_buf`. Zero heap allocations.
+priv fn build_effective_template(
+    base_fmt: [u8],
+    transform: [u8],
+    np: [u8],
+    carrier: [u8],
+    mut eff_buf: [u8; 64],
+) -> u64 {
+    let bn: u64 = base_fmt.len()
+    // Find first `$` followed by ASCII digit `'0'..'9'` (upstream `FIRST_GROUP`).
+    let fg_pos: u64 = bn
+    let fg_digit: u8 = 49u8
+    let i: u64 = 0u64
+    while i + 1u64 < bn {
+        if base_fmt[i] == 36u8 && base_fmt[i + 1u64] >= 48u8 && base_fmt[i + 1u64] <= 57u8 {
+            fg_pos = i
+            fg_digit = base_fmt[i + 1u64]
+            break
+        }
+        i += 1u64
+    }
+    if fg_pos == bn {
+        let k: u64 = 0u64
+        while k < bn && k < 64u64 {
+            eff_buf[k] = base_fmt[k]
+            k += 1u64
+        }
+        return k
+    }
+
+    let out_len: u64 = 0u64
+    let j: u64 = 0u64
+    while j < fg_pos && out_len < 64u64 {
+        eff_buf[out_len] = base_fmt[j]
+        out_len += 1u64
+        j += 1u64
+    }
+
+    // Expand `$NP`, `$FG`, `$CC` inside `transform`.
+    let tn: u64 = transform.len()
+    let t: u64 = 0u64
+    while t < tn && out_len < 64u64 {
+        if transform[t] == 36u8 && t + 2u64 < tn {
+            let c1: u8 = transform[t + 1u64]
+            let c2: u8 = transform[t + 2u64]
+            if c1 == 78u8 && c2 == 80u8 {
+                // `$NP`
+                let p: u64 = 0u64
+                while p < np.len() && out_len < 64u64 {
+                    eff_buf[out_len] = np[p]
+                    out_len += 1u64
+                    p += 1u64
+                }
+                t += 3u64
+                continue
+            }
+            if c1 == 70u8 && c2 == 71u8 {
+                // `$FG` -> `$<fg_digit>`
+                if out_len + 2u64 <= 64u64 {
+                    eff_buf[out_len] = 36u8
+                    eff_buf[out_len + 1u64] = fg_digit
+                    out_len += 2u64
+                }
+                t += 3u64
+                continue
+            }
+            if c1 == 67u8 && c2 == 67u8 {
+                // `$CC`
+                let p: u64 = 0u64
+                while p < carrier.len() && out_len < 64u64 {
+                    eff_buf[out_len] = carrier[p]
+                    out_len += 1u64
+                    p += 1u64
+                }
+                t += 3u64
+                continue
+            }
+        }
+        eff_buf[out_len] = transform[t]
+        out_len += 1u64
+        t += 1u64
+    }
+
+    // Copy tail of `base_fmt` after `$<fg_digit>`.
+    let tail: u64 = fg_pos + 2u64
+    while tail < bn && out_len < 64u64 {
+        eff_buf[out_len] = base_fmt[tail]
+        out_len += 1u64
+        tail += 1u64
+    }
+    out_len
+}
+
+/// Apply `FormatInfo` pattern + effective template to `national`, writing directly into `out`.
+/// If `rfc_sep` is true, collapses runs of separator characters into single `'-'`.
+priv fn apply_format_into(
+    ti: u16,
+    f: FormatInfo,
+    national: [u8],
+    tmpl: [u8],
+    has_transform: bool,
+    transform: [u8],
+    carrier: [u8],
+    rfc_sep: bool,
+    mut out: std.bytes.Bytes,
+) {
+    let caps: Captures = pat_match_captures(f.pat_id, national, false)
+    if !caps.matched {
+        out.push_bytes(national)
+        return
+    }
+    let eff_buf: [u8; 64] = [0u8; 64]
+    let eff_len: u64 = if has_transform {
+        let np_sp: SmallSpan = terr_np_span(ti)
+        build_effective_template(tmpl, transform, SMALL_STR[np_sp.start..np_sp.end], carrier, mut eff_buf)
+    } else {
+        let k: u64 = 0u64
+        let tn: u64 = tmpl.len()
+        while k < tn && k < 64u64 {
+            eff_buf[k] = tmpl[k]
+            k += 1u64
+        }
+        k
+    }
+
+    let in_sep: bool = false
+    let i: u64 = 0u64
+    while i < eff_len {
+        let b: u8 = eff_buf[i]
+        if b == 36u8 && i + 1u64 < eff_len && eff_buf[i + 1u64] >= 49u8 && eff_buf[i + 1u64] <= 53u8 {
+            let g: u64 = (eff_buf[i + 1u64] - 48u8).to_u64()
+            let gs: u8 = caps.starts[g]
+            let ge: u8 = caps.ends[g]
+            if gs != CAP_UNSET && ge != CAP_UNSET && gs <= ge {
+                let s: u64 = gs.to_u64()
+                let e: u64 = ge.to_u64()
+                if e <= national.len() {
+                    if !rfc_sep {
+                        out.push_bytes(national[s..e])
+                    } else {
+                        let p: u64 = s
+                        while p < e {
+                            let nb: u8 = national[p]
+                            if is_rfc3966_sep(nb) {
+                                if !in_sep {
+                                    out.push_byte(45u8)
+                                    in_sep = true
+                                }
+                            } else {
+                                out.push_byte(nb)
+                                in_sep = false
+                            }
+                            p += 1u64
+                        }
+                    }
+                }
+            }
+            i += 2u64
+        } else {
+            if !rfc_sep {
+                out.push_byte(b)
+            } else if is_rfc3966_sep(b) {
+                if !in_sep {
+                    out.push_byte(45u8)
+                    in_sep = true
+                }
+            } else {
+                out.push_byte(b)
+                in_sep = false
+            }
+            i += 1u64
+        }
+    }
+
+    // Append any trailing unmatched portion (matching `regex::Regex::replace`).
+    let m_end: u64 = caps.end_pos.to_u64()
+    if m_end < national.len() {
+        out.push_bytes(national[m_end..national.len()])
+    }
+}
+
+/// Core zero-allocation formatter shared by `format_into` and `format_fixed_into`.
+priv fn format_parts_into(
+    code: u16,
+    national: NationalNumber,
+    has_ext: bool,
+    ext: [u8],
+    has_carrier: bool,
+    carrier: [u8],
+    mode: Mode,
+    mut out: std.bytes.Bytes,
+) fails { FormatError } {
+    out.clear()
+    let .Some(ti) = cc_main_terr(code) else {
+        fail .InvalidCountryCode
+    }
+    let nat_buf: [u8; 32] = [0u8; 32]
+    let nat_len: u64 = national.write_digits(mut nat_buf)
+    let nat: [u8] = nat_buf[0u64..nat_len]
+
+    match mode {
+        .E164 => {
+            out.push_byte(43u8) // '+'
+            out.push_u64(code.to_u64())
+            out.push_bytes(nat)
+        },
+        .International => {
+            out.push_byte(43u8)
+            out.push_u64(code.to_u64())
+            out.push_byte(32u8) // ' '
+            let empty_b: [u8] = SMALL_STR[0u64..0u64]
+            match select_format(ti, nat, false) {
+                .Some(f) => {
+                    let tid: u8 = if terr_has_intl_fmts(ti) { f.intl_fmt_id } else { f.fmt_id }
+                    let tmpl: view str = fmt_template(tid)
+                    apply_format_into(ti, f, nat, tmpl, false, empty_b, empty_b, false, mut out)
+                },
+                .None => out.push_bytes(nat),
+            }
+            if has_ext {
+                out.push_str(terr_ext_prefix(ti))
+                out.push_bytes(ext)
+            }
+        },
+        .National => {
+            let empty_b: [u8] = SMALL_STR[0u64..0u64]
+            match select_format(ti, nat, true) {
+                .Some(f) => {
+                    let tmpl: view str = fmt_template(f.fmt_id)
+                    if has_carrier && f.ccfr_id != TMPL_NONE {
+                        let tr: view str = ccfr_template(f.ccfr_id)
+                        apply_format_into(ti, f, nat, tmpl, true, tr, carrier, false, mut out)
+                    } else if f.npfr_id != TMPL_NONE {
+                        let tr: view str = npfr_template(f.npfr_id)
+                        apply_format_into(ti, f, nat, tmpl, true, tr, empty_b, false, mut out)
+                    } else {
+                        apply_format_into(ti, f, nat, tmpl, false, empty_b, empty_b, false, mut out)
+                    }
+                },
+                .None => out.push_bytes(nat),
+            }
+            if has_ext {
+                out.push_str(terr_ext_prefix(ti))
+                out.push_bytes(ext)
+            }
+        },
+        .Rfc3966 => {
+            out.push_str("tel:+")
+            out.push_u64(code.to_u64())
+            out.push_byte(45u8) // '-'
+            let empty_b: [u8] = SMALL_STR[0u64..0u64]
+            match select_format(ti, nat, false) {
+                .Some(f) => {
+                    let tid: u8 = if terr_has_intl_fmts(ti) { f.intl_fmt_id } else { f.fmt_id }
+                    let tmpl: view str = fmt_template(tid)
+                    apply_format_into(ti, f, nat, tmpl, false, empty_b, empty_b, true, mut out)
+                },
+                .None => out.push_bytes(nat),
+            }
+            if has_ext {
+                out.push_str(";ext=")
+                out.push_bytes(ext)
+            }
+        },
+    }
+}
+
+/// Format a `PhoneNumber` into an existing `std.bytes.Bytes` buffer (clears `out` first).
+/// Strictly zero heap allocations when `out` has sufficient capacity (>= 64 bytes).
+pub fn format_into(number: PhoneNumber, mode: Mode, mut out: std.bytes.Bytes) fails { FormatError } {
+    let empty_b: [u8] = SMALL_STR[0u64..0u64]
+    let has_ext: bool = number.extension.is_some()
+    let ext_b: [u8] = match number.extension {
+        .Some(e) => e,
+        .None => empty_b,
+    }
+    let has_car: bool = number.carrier.is_some()
+    let car_b: [u8] = match number.carrier {
+        .Some(c) => c,
+        .None => empty_b,
+    }
+    format_parts_into(number.code.value, number.national, has_ext, ext_b, has_car, car_b, mode, mut out)?
+}
+
+/// Format a `PhoneNumberFixed` into an existing `std.bytes.Bytes` buffer. Strictly zero heap allocations.
+pub fn format_fixed_into(number: PhoneNumberFixed, mode: Mode, mut out: std.bytes.Bytes) fails { FormatError } {
+    let has_ext: bool = number.ext_len > 0u8
+    let ext_b: [u8] = number.ext_buf[0u64..number.ext_len.to_u64()]
+    let has_car: bool = number.carrier_len > 0u8
+    let car_b: [u8] = number.carrier_buf[0u64..number.carrier_len.to_u64()]
+    format_parts_into(number.code.value, number.national, has_ext, ext_b, has_car, car_b, mode, mut out)?
+}
+
+/// Format a `PhoneNumber` into a newly allocated `str`.
+pub fn format(number: PhoneNumber, mode: Mode) -> str fails { FormatError } {
+    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(64u64)
+    format_into(number, mode, mut buf)?
+    buf.into_str() ?? ""
+}
+
+/// Format a `PhoneNumberFixed` into a newly allocated `str`.
+pub fn format_fixed(number: PhoneNumberFixed, mode: Mode) -> str fails { FormatError } {
+    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(64u64)
+    format_fixed_into(number, mode, mut buf)?
+    buf.into_str() ?? ""
+}
+
+pub fn PhoneNumber.format(p: PhoneNumber, mode: Mode) -> str fails { FormatError } {
+    format(p, mode)?
+}
+
+pub fn PhoneNumber.format_into(p: PhoneNumber, mode: Mode, mut out: std.bytes.Bytes) fails { FormatError } {
+    format_into(p, mode, mut out)?
+}
+
+pub fn PhoneNumberFixed.format(p: PhoneNumberFixed, mode: Mode) -> str fails { FormatError } {
+    format_fixed(p, mode)?
+}
+
+pub fn PhoneNumberFixed.format_into(p: PhoneNumberFixed, mode: Mode, mut out: std.bytes.Bytes) fails { FormatError } {
+    format_fixed_into(p, mode, mut out)?
+}

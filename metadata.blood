@@ -1,0 +1,278 @@
+/// Zero-allocation O(1) read-only accessors over the packed libphonenumber 9.0.33
+/// binary metadata tables in `meta_data.blood`.
+namespace phonenumber
+
+/// Descriptor slot indices inside each 44-byte territory record.
+priv const SLOT_GENERAL: u64 = 0u64
+priv const SLOT_FIXED_LINE: u64 = 1u64
+priv const SLOT_MOBILE: u64 = 2u64
+priv const SLOT_TOLL_FREE: u64 = 3u64
+priv const SLOT_PREMIUM_RATE: u64 = 4u64
+priv const SLOT_SHARED_COST: u64 = 5u64
+priv const SLOT_PERSONAL_NUMBER: u64 = 6u64
+priv const SLOT_VOIP: u64 = 7u64
+priv const SLOT_PAGER: u64 = 8u64
+priv const SLOT_UAN: u64 = 9u64
+priv const SLOT_VOICEMAIL: u64 = 10u64
+
+/// Range of territories sharing a country calling code (main country first).
+@derive(Copy, Eq, Show)
+priv struct CcRange {
+    priv start: u64,
+    priv count: u64,
+}
+
+/// Decoded metadata descriptor (zero heap allocations).
+@derive(Copy, Eq, Show)
+priv struct DescInfo {
+    priv pat_id: u16,
+    priv possible_mask: u32,
+    priv local_mask: u32,
+}
+
+/// Decoded format rule (zero heap allocations).
+@derive(Copy, Eq, Show)
+priv struct FormatInfo {
+    priv pat_id: u16,
+    priv ld_pat_id: u16,
+    priv fmt_id: u8,
+    priv intl_fmt_id: u8,
+    priv npfr_id: u8,
+    priv ccfr_id: u8,
+}
+
+/// Return the O(1) calling-code bucket for `code` (count == 0 means invalid country code).
+@inline(always)
+priv fn cc_lookup(code: u16) -> CcRange {
+    if code == 0u16 || code >= 1000u16 {
+        return CcRange { start: 0u64, count: 0u64 }
+    }
+    let packed: u16 = std.bytes.load_u16_le(CC_DIRECT, code.to_u64() * 2u64)
+    let count: u64 = (packed >> 10u16).to_u64()
+    let start: u64 = (packed & 0x03FFu16).to_u64()
+    CcRange { start: start, count: count }
+}
+
+/// Return true if `code` is a valid ITU-T country calling code in the database.
+@inline(always)
+pub fn is_valid_country_code(code: u16) -> bool {
+    cc_lookup(code).count > 0u64
+}
+
+/// Return the `i`-th territory index (`0..253`) inside a `CcRange`.
+@inline(always)
+priv fn cc_terr_at(r: CcRange, i: u64) -> u16 {
+    CC_TERRS[r.start + i].to_u16()
+}
+
+/// Return the main (first) territory index for a country calling code, if valid.
+@inline(always)
+priv fn cc_main_terr(code: u16) -> Option<u16> {
+    let r: CcRange = cc_lookup(code)
+    if r.count == 0u64 {
+        return .None
+    }
+    .Some(cc_terr_at(r, 0u64))
+}
+
+/// Return the primary `CountryId` for a country calling code (e.g. `1 -> .Some(.US)`, `800 -> .None`).
+pub fn main_country_for_code(code: u16) -> Option<CountryId> {
+    let .Some(ti) = cc_main_terr(code) else {
+        return .None
+    }
+    if terr_is_non_geo(ti) {
+        return .None
+    }
+    CountryId.from_index(ti)
+}
+
+@inline(always)
+priv fn terr_base(ti: u16) -> u64 {
+    ti.to_u64() * TERR_STRIDE
+}
+
+@inline(always)
+priv fn terr_country_code(ti: u16) -> u16 {
+    std.bytes.load_u16_le(TERRITORIES, terr_base(ti))
+}
+
+@inline(always)
+priv fn terr_is_main(ti: u16) -> bool {
+    (TERRITORIES[terr_base(ti) + 2u64] & 1u8) != 0u8
+}
+
+@inline(always)
+priv fn terr_is_non_geo(ti: u16) -> bool {
+    (TERRITORIES[terr_base(ti) + 2u64] & 2u8) != 0u8
+}
+
+@inline(always)
+priv fn terr_ext_id(ti: u16) -> u8 {
+    TERRITORIES[terr_base(ti) + 3u64]
+}
+
+@inline(always)
+priv fn terr_ext_prefix(ti: u16) -> view str {
+    let id: u8 = terr_ext_id(ti)
+    if id == TMPL_NONE { " ext. " } else { ext_template(id) }
+}
+
+@inline(always)
+priv fn terr_np_off(ti: u16) -> u16 {
+    std.bytes.load_u16_le(TERRITORIES, terr_base(ti) + 4u64)
+}
+
+@inline(always)
+priv fn terr_np_len(ti: u16) -> u64 {
+    TERRITORIES[terr_base(ti) + 6u64].to_u64()
+}
+
+@inline(always)
+priv fn terr_has_np(ti: u16) -> bool {
+    terr_np_off(ti) != 0xFFFFu16
+}
+
+/// Byte span `(start, end)` inside `SMALL_STR`.
+@derive(Copy, Eq, Show)
+priv struct SmallSpan {
+    priv start: u64,
+    priv end: u64,
+}
+
+@inline(always)
+priv fn terr_np_span(ti: u16) -> SmallSpan {
+    let off: u16 = terr_np_off(ti)
+    if off == 0xFFFFu16 {
+        return SmallSpan { start: 0u64, end: 0u64 }
+    }
+    let start: u64 = off.to_u64()
+    SmallSpan { start: start, end: start + terr_np_len(ti) }
+}
+
+@inline(always)
+priv fn terr_npt_off(ti: u16) -> u16 {
+    std.bytes.load_u16_le(TERRITORIES, terr_base(ti) + 7u64)
+}
+
+@inline(always)
+priv fn terr_npt_len(ti: u16) -> u64 {
+    TERRITORIES[terr_base(ti) + 9u64].to_u64()
+}
+
+@inline(always)
+priv fn terr_has_npt(ti: u16) -> bool {
+    terr_npt_off(ti) != 0xFFFFu16
+}
+
+@inline(always)
+priv fn terr_npt_span(ti: u16) -> SmallSpan {
+    let off: u16 = terr_npt_off(ti)
+    if off == 0xFFFFu16 {
+        return SmallSpan { start: 0u64, end: 0u64 }
+    }
+    let start: u64 = off.to_u64()
+    SmallSpan { start: start, end: start + terr_npt_len(ti) }
+}
+
+@inline(always)
+priv fn terr_ip_pat(ti: u16) -> u16 {
+    std.bytes.load_u16_le(TERRITORIES, terr_base(ti) + 10u64)
+}
+
+@inline(always)
+priv fn terr_npp_pat(ti: u16) -> u16 {
+    std.bytes.load_u16_le(TERRITORIES, terr_base(ti) + 12u64)
+}
+
+@inline(always)
+priv fn terr_npp_caps(ti: u16) -> u8 {
+    TERRITORIES[terr_base(ti) + 14u64]
+}
+
+@inline(always)
+priv fn terr_ld_pat(ti: u16) -> u16 {
+    std.bytes.load_u16_le(TERRITORIES, terr_base(ti) + 15u64)
+}
+
+@inline(always)
+priv fn terr_fmt_start(ti: u16) -> u64 {
+    std.bytes.load_u16_le(TERRITORIES, terr_base(ti) + 17u64).to_u64()
+}
+
+@inline(always)
+priv fn terr_fmt_count(ti: u16) -> u64 {
+    TERRITORIES[terr_base(ti) + 19u64].to_u64()
+}
+
+@inline(always)
+priv fn terr_has_intl_fmts(ti: u16) -> bool {
+    TERRITORIES[terr_base(ti) + 20u64] != 0u8
+}
+
+@inline(always)
+priv fn terr_desc_idx(ti: u16, slot: u64) -> u16 {
+    std.bytes.load_u16_le(TERRITORIES, terr_base(ti) + 22u64 + slot * 2u64)
+}
+
+@inline(always)
+priv fn read_desc(idx: u16) -> DescInfo {
+    let base: u64 = idx.to_u64() * DESC_STRIDE
+    DescInfo {
+        pat_id: std.bytes.load_u16_le(DESCRIPTORS, base),
+        possible_mask: std.bytes.load_u32_le(DESCRIPTORS, base + 2u64),
+        local_mask: std.bytes.load_u32_le(DESCRIPTORS, base + 6u64),
+    }
+}
+
+@inline(always)
+priv fn read_format(idx: u64) -> FormatInfo {
+    let base: u64 = idx * FMT_STRIDE
+    FormatInfo {
+        pat_id: std.bytes.load_u16_le(FORMATS, base),
+        ld_pat_id: std.bytes.load_u16_le(FORMATS, base + 2u64),
+        fmt_id: FORMATS[base + 4u64],
+        intl_fmt_id: FORMATS[base + 5u64],
+        npfr_id: FORMATS[base + 6u64],
+        ccfr_id: FORMATS[base + 7u64],
+    }
+}
+
+@inline(always)
+priv fn pat_start_pc(pat_id: u16) -> u64 {
+    std.bytes.load_u32_le(PAT_OFFS, pat_id.to_u64() * 4u64).to_u64()
+}
+
+/// Check if a bitmask of phone number lengths (0..=31) contains `len`.
+@inline(always)
+priv fn mask_contains_len(mask: u32, len: u64) -> bool {
+    if len >= 32u64 {
+        return false
+    }
+    ((mask >> len.to_u32()) & 1u32) != 0u32
+}
+
+/// Minimum bit position set in a non-zero `u32` length bitmask.
+@inline(always)
+priv fn mask_min_len(mask: u32) -> u64 {
+    let i: u64 = 0u64
+    while i < 32u64 {
+        if ((mask >> i.to_u32()) & 1u32) != 0u32 {
+            return i
+        }
+        i += 1u64
+    }
+    0u64
+}
+
+/// Maximum bit position set in a non-zero `u32` length bitmask.
+@inline(always)
+priv fn mask_max_len(mask: u32) -> u64 {
+    let i: u64 = 31u64
+    while i > 0u64 {
+        if ((mask >> i.to_u32()) & 1u32) != 0u32 {
+            return i
+        }
+        i -= 1u64
+    }
+    0u64
+}

@@ -1,0 +1,501 @@
+/// Core unit & regression tests ported from `whisperfish/rust-phonenumber 0.3.10+9.0.33`
+/// (`src/phone_number.rs`, `src/validator.rs`, `src/formatter.rs`, `src/parser/*`, `tests/advisories.rs`)
+/// plus global multi-country coverage across E.164, International, National, and RFC 3966 modes.
+namespace phonenumber
+
+test "country_id_roundtrip_all_245" {
+    let i: u16 = 0u16
+    while i < 245u16 {
+        let .Some(cid) = CountryId.from_index(i) else {
+            assert false
+            return
+        }
+        assert cid.to_index() == i
+        let iso: str = cid.to_iso()
+        assert iso.len() == 2u64
+        assert CountryId.from_iso(iso) == .Some(cid)
+        assert cid.country_code() > 0u16
+        i += 1u16
+    }
+    assert CountryId.from_index(245u16) == .None
+    assert CountryId.from_iso("US") == .Some(.US)
+    assert CountryId.from_iso("BR") == .Some(.BR)
+    assert CountryId.from_iso("ZZ") == .None
+    assert CountryId.from_iso("USA") == .None
+    assert CountryId.from_iso("") == .None
+    assert CountryId.from_iso_ignore_case("br") == .Some(.BR)
+    assert CountryId.from_iso_ignore_case("gB") == .Some(.GB)
+    assert CountryId.US.country_code() == 1u16
+    assert CountryId.CA.country_code() == 1u16
+    assert CountryId.BR.country_code() == 55u16
+    assert CountryId.GB.country_code() == 44u16
+    assert CountryId.DE.country_code() == 49u16
+    assert CountryId.FR.country_code() == 33u16
+    assert CountryId.IT.country_code() == 39u16
+    assert CountryId.JP.country_code() == 81u16
+    assert CountryId.AU.country_code() == 61u16
+    assert CountryId.NZ.country_code() == 64u16
+    assert main_country_for_code(1u16) == .Some(.US)
+    assert main_country_for_code(44u16) == .Some(.GB)
+    assert main_country_for_code(800u16) == .None
+    assert is_valid_country_code(800u16)
+    assert !is_valid_country_code(999u16)
+    assert !is_valid_country_code(0u16)
+}
+
+test "upstream_is_viable_cases" {
+    assert !is_viable("1")
+    assert !is_viable("1+1+1")
+    assert !is_viable("80+0")
+    assert is_viable("00")
+    assert is_viable("111")
+    assert is_viable("0800-4-pizza")
+    assert is_viable("0800-4-PIZZA")
+    assert !is_viable("08-PIZZA")
+    assert !is_viable("8-PIZZA")
+    assert !is_viable("12. March")
+    assert !is_viable("1110@gmail.com")
+}
+
+test "upstream_parse_1_nz_variants" {
+    let cases: [(Source, CountryId, str); 14] = [
+        (.Default, .NZ, "033316005"),
+        (.Default, .NZ, "33316005"),
+        (.Default, .NZ, "03-331 6005"),
+        (.Default, .NZ, "03 331 6005"),
+        (.Plus, .NZ, "tel:03-331-6005;phone-context=+64"),
+        (.Plus, .NZ, "tel:03-331-6005;phone-context=+64;a=%A1"),
+        (.Plus, .NZ, "tel:03-331-6005;isub=12345;phone-context=+64"),
+        (.Plus, .NZ, "tel:+64-3-331-6005;isub=12345"),
+        (.Plus, .NZ, "03-331-6005;phone-context=+64"),
+        (.Idd, .NZ, "0064 3 331 6005"),
+        (.Idd, .US, "01164 3 331 6005"),
+        (.Plus, .US, "+64 3 331 6005"),
+        (.Plus, .US, "+01164 3 331 6005"),
+        (.Plus, .NZ, "+ 00 64 3 331 6005"),
+    ]
+    let i: u64 = 0u64
+    while i < 14u64 {
+        let c: (Source, CountryId, str) = cases[i]
+        let p: PhoneNumber = parse(.Some(c.1), c.2)?
+        assert p.code.value == 64u16
+        assert p.code.source == c.0
+        assert p.national.value == 33316005u64
+        assert p.national.zeros == 0u8
+        assert p.extension == .None
+        assert p.carrier == .None
+        i += 1u64
+    }
+    let p_plus00: PhoneNumber = parse(.Some(.NZ), "+0064 3 331 6005")?
+    assert p_plus00.code == CountryCode.new(64u16, .Plus)
+    assert p_plus00.national.value == 33316005u64
+}
+
+test "upstream_parse_2_through_6_and_regressions" {
+    // parse_2: NZ with country code and (0)
+    let p2: PhoneNumber = parse(.Some(.NZ), "64(0)64123456")?
+    assert p2.code == CountryCode.new(64u16, .Number)
+    assert p2.national.value == 64123456u64
+
+    // parse_3: DE with slash
+    let p3: PhoneNumber = parse(.Some(.DE), "301/23456")?
+    assert p3.code == CountryCode.new(49u16, .Default)
+    assert p3.national.value == 30123456u64
+    assert p3.format(.National)? == "030 123456"
+
+    // parse_4: JP with star
+    let p4: PhoneNumber = parse(.Some(.JP), "+81 *2345")?
+    assert p4.code == CountryCode.new(81u16, .Plus)
+    assert p4.national.value == 2345u64
+
+    // parse_5: NZ short 2-digit
+    let p5: PhoneNumber = parse(.Some(.NZ), "12")?
+    assert p5.code == CountryCode.new(64u16, .Default)
+    assert p5.national.value == 12u64
+
+    // parse_6: BR with carrier selection code "12"
+    let p6: PhoneNumber = parse(.Some(.BR), "012 3121286979")?
+    assert p6.code == CountryCode.new(55u16, .Default)
+    assert p6.national.value == 3121286979u64
+    assert p6.carrier == .Some("12")
+
+    // issue_43, advisory_1, advisory_2, email
+    assert (try parse(.None, " 2 22#:")).is_err()
+    assert (try parse(.None, ".;phone-context=")).is_err()
+    assert (try parse(.None, "+dwPAA;phone-context=AA")).is_err()
+    assert (try parse(.Some(.US), "someletters1110@gmail.com")).is_err()
+}
+
+test "upstream_phone_number_country_id_and_types" {
+    let cases: [(str, Option<CountryId>, Type); 14] = [
+        ("+80012340000", .None, .TollFree),
+        ("+61406823897", .Some(.AU), .Mobile),
+        ("+611900123456", .Some(.AU), .PremiumRate),
+        ("+32474091150", .Some(.BE), .Mobile),
+        ("+34666777888", .Some(.ES), .Mobile),
+        ("+34612345678", .Some(.ES), .Mobile),
+        ("+441212345678", .Some(.GB), .FixedLine),
+        ("+13459492311", .Some(.KY), .FixedLine),
+        ("+16137827274", .Some(.CA), .FixedLineOrMobile),
+        ("+1 520 878 2491", .Some(.US), .FixedLineOrMobile),
+        ("+1-520-878-2491", .Some(.US), .FixedLineOrMobile),
+        ("+1 520-878-2491", .Some(.US), .FixedLineOrMobile),
+        ("+1 800 723 3456", .Some(.US), .TollFree),
+        ("+330631966543", .Some(.FR), .Mobile),
+    ]
+    let i: u64 = 0u64
+    while i < 14u64 {
+        let c: (str, Option<CountryId>, Type) = cases[i]
+        let p: PhoneNumber = parse(.None, c.0)?
+        assert p.country_id() == c.1
+        assert p.number_type() == c.2
+        assert p.is_valid()
+        i += 1u64
+    }
+}
+
+test "upstream_validator_cases" {
+    let cases: [(Option<CountryId>, str, bool); 14] = [
+        (.Some(.US), "+1 6502530000", true),
+        (.Some(.IT), "+39 0236618300", true),
+        (.Some(.FR), "+330631966543", true),
+        (.None, "+330631966543", true),
+        (.Some(.GB), "+44 7912345678", true),
+        (.None, "+800 12345678", true),
+        (.None, "+979 123456789", true),
+        (.None, "+64 21387835", true),
+        (.None, "+1 2530000", false),
+        (.None, "+44 791234567", false),
+        (.None, "+49 1234", false),
+        (.None, "+64 3316005", false),
+        (.None, "+3923 2366", false),
+        (.None, "+800 123456789", false),
+    ]
+    let i: u64 = 0u64
+    while i < 14u64 {
+        let c: (Option<CountryId>, str, bool) = cases[i]
+        let p: PhoneNumber = parse(c.0, c.1)?
+        assert p.is_valid() == c.2
+        i += 1u64
+    }
+    // Italian fixed-line preserves leading zero and classifies as FixedLine
+    let it: PhoneNumber = parse(.Some(.IT), "+39 0236618300")?
+    assert it.italian_leading_zero()
+    assert it.number_of_leading_zeros() == 1u8
+    assert it.national_number() == 236618300u64
+    assert it.number_type() == .FixedLine
+    assert it.format(.E164)? == "+390236618300"
+    assert it.format(.International)? == "+39 02 3661 8300"
+    assert it.format(.National)? == "02 3661 8300"
+    assert it.format(.Rfc3966)? == "tel:+39-02-3661-8300"
+}
+
+test "upstream_formatter_fr_us_gb" {
+    let fr: PhoneNumber = parse(.Some(.FR), "+330631966543")?
+    assert fr.format(.National)? == "06 31 96 65 43"
+    assert fr.format(.International)? == "+33 6 31 96 65 43"
+    assert fr.format(.E164)? == "+33631966543"
+    assert fr.format(.Rfc3966)? == "tel:+33-6-31-96-65-43"
+
+    let us650: PhoneNumber = parse(.Some(.US), "+1 6502530000")?
+    assert us650.format(.National)? == "(650) 253-0000"
+    assert us650.format(.International)? == "+1 650-253-0000"
+    assert us650.format(.E164)? == "+16502530000"
+    assert us650.format(.Rfc3966)? == "tel:+1-650-253-0000"
+
+    let us800: PhoneNumber = parse(.Some(.US), "+1 8002530000")?
+    assert us800.format(.National)? == "(800) 253-0000"
+    assert us800.format(.International)? == "+1 800-253-0000"
+
+    let us900: PhoneNumber = parse(.Some(.US), "+1 9002530000")?
+    assert us900.format(.National)? == "(900) 253-0000"
+    assert us900.format(.International)? == "+1 900-253-0000"
+    assert us900.format(.Rfc3966)? == "tel:+1-900-253-0000"
+
+    let gb_fix: PhoneNumber = parse(.Some(.GB), "+44 2070313000")?
+    assert gb_fix.format(.National)? == "020 7031 3000"
+    assert gb_fix.format(.International)? == "+44 20 7031 3000"
+    assert gb_fix.format(.E164)? == "+442070313000"
+    assert gb_fix.format(.Rfc3966)? == "tel:+44-20-7031-3000"
+
+    let gb_mob: PhoneNumber = parse(.Some(.GB), "+44 7912345678")?
+    assert gb_mob.format(.National)? == "07912 345678"
+    assert gb_mob.format(.International)? == "+44 7912 345678"
+}
+
+test "global_major_countries_parse_validate_format" {
+    // Brazil mobile + landline + extension
+    let br_mob: PhoneNumber = parse(.Some(.BR), "(11) 98765-4321 ext. 101")?
+    assert br_mob.country_code() == 55u16
+    assert br_mob.national_number() == 11987654321u64
+    assert br_mob.extension == .Some("101")
+    assert br_mob.is_valid()
+    assert br_mob.number_type() == .Mobile
+    assert br_mob.format(.E164)? == "+5511987654321"
+    assert br_mob.format(.International)? == "+55 11 98765-4321 ext. 101"
+    assert br_mob.format(.National)? == "(11) 98765-4321 ext. 101"
+    assert br_mob.format(.Rfc3966)? == "tel:+55-11-98765-4321;ext=101"
+
+    // Brazil national dialing with leading 0 (no carrier)
+    let br_zero: PhoneNumber = parse(.Some(.BR), "011987654321")?
+    assert br_zero.national_number() == 11987654321u64
+    assert br_zero.carrier == .None
+    assert br_zero.is_valid()
+
+    // Germany, Spain, Portugal, Japan, Australia, Mexico, Argentina, India, China, Singapore, Korea
+    let de: PhoneNumber = parse(.None, "+49 30 12345678")?
+    assert de.is_valid() && de.number_type() == .FixedLine && de.format(.National)? == "030 12345678"
+
+    let es: PhoneNumber = parse(.None, "+34 612 345 678")?
+    assert es.is_valid() && es.number_type() == .Mobile && es.format(.International)? == "+34 612 34 56 78"
+
+    let pt: PhoneNumber = parse(.None, "+351 912 345 678")?
+    assert pt.is_valid() && pt.number_type() == .Mobile && pt.format(.International)? == "+351 912 345 678"
+
+    let jp: PhoneNumber = parse(.Some(.JP), "03-1234-5678")?
+    assert jp.is_valid() && jp.number_type() == .FixedLine
+    assert jp.format(.E164)? == "+81312345678"
+    assert jp.format(.National)? == "03-1234-5678"
+    assert jp.format(.International)? == "+81 3-1234-5678"
+
+    let au: PhoneNumber = parse(.Some(.AU), "0406 823 897")?
+    assert au.is_valid() && au.number_type() == .Mobile
+    assert au.format(.National)? == "0406 823 897"
+    assert au.format(.International)? == "+61 406 823 897"
+
+    let mx: PhoneNumber = parse(.None, "+52 55 1234 5678")?
+    assert mx.is_valid() && mx.format(.National)? == "55 1234 5678"
+
+    let ar: PhoneNumber = parse(.None, "+54 9 11 5555-1234")?
+    assert ar.is_valid() && ar.number_type() == .Mobile
+    assert ar.format(.National)? == "011 15-5555-1234"
+    assert ar.format(.International)? == "+54 9 11 5555-1234"
+
+    let ind: PhoneNumber = parse(.None, "+91 98765 43210")?
+    assert ind.is_valid() && ind.number_type() == .Mobile
+
+    let cn: PhoneNumber = parse(.None, "+86 138 0013 8000")?
+    assert cn.is_valid() && cn.number_type() == .Mobile
+
+    let sg: PhoneNumber = parse(.None, "+65 9123 4567")?
+    assert sg.is_valid() && sg.number_type() == .Mobile && sg.format(.National)? == "9123 4567"
+
+    let kr: PhoneNumber = parse(.None, "+82 10 1234 5678")?
+    assert kr.is_valid() && kr.number_type() == .Mobile
+}
+
+test "vanity_unicode_extensions_and_errors" {
+    // Vanity alpha-to-digit normalization
+    let flw: PhoneNumber = parse(.Some(.US), "1-800-FLOWERS")?
+    assert flw.code.value == 1u16
+    assert flw.national.value == 8003569377u64
+    assert flw.is_valid()
+    assert flw.number_type() == .TollFree
+    assert flw.format(.E164)? == "+18003569377"
+
+    // Fullwidth & Arabic-Indic digits
+    let fw: PhoneNumber = parse(.None, "＋１ ６５０-２５３-００００")?
+    assert fw.code.value == 1u16
+    assert fw.national.value == 6502530000u64
+    assert fw.is_valid()
+
+    let ar_digits: PhoneNumber = parse(.Some(.US), "٦٥٠٢٥٣٠٠٠٠")?
+    assert ar_digits.code.value == 1u16
+    assert ar_digits.national.value == 6502530000u64
+
+    // Natural extensions & second-number truncation
+    let ext1: PhoneNumber = parse(.Some(.US), "650 253 0000 extn. 4567")?
+    assert ext1.national.value == 6502530000u64
+    assert ext1.extension == .Some("4567")
+
+    let ext2: PhoneNumber = parse(.Some(.US), "(530) 583-6985 x302/x2303")?
+    assert ext2.national.value == 5305836985u64
+    assert ext2.extension == .Some("302")
+
+    // GB preferred extension prefix " x"
+    let gb_ext: PhoneNumber = parse(.Some(.GB), "tel:+44-20-7031-3000;ext=99")?
+    assert gb_ext.extension == .Some("99")
+    assert gb_ext.format(.International)? == "+44 20 7031 3000 x99"
+    assert gb_ext.format(.National)? == "020 7031 3000 x99"
+    assert gb_ext.format(.Rfc3966)? == "tel:+44-20-7031-3000;ext=99"
+
+    // ParseError variants
+    assert (try parse(.None, "")) == .Err(.NoNumber)
+    assert (try parse(.None, "abc")) == .Err(.NoNumber)
+    assert (try parse(.None, "+12")) == .Err(.NoNumber)
+    assert (try parse(.None, "6502530000")) == .Err(.InvalidCountryCode)
+    assert (try parse(.None, "+99912345678")) == .Err(.InvalidCountryCode)
+    assert (try parse(.None, "+44 1")) == .Err(.TooShortNsn)
+    assert (try parse(.Some(.US), "+1 234567890123456789")) == .Err(.TooLong)
+    assert (try parse(.Some(.US), "+1 99999999999999999")) == .Err(.TooLong)
+
+    // Validation possible-length outcomes
+    let short_us: PhoneNumber = parse(.Some(.US), "12345")?
+    assert !short_us.is_possible()
+    assert short_us.is_possible_with_reason() == .TooShort
+
+    let local_us: PhoneNumber = parse(.Some(.US), "2530000")?
+    assert local_us.is_possible()
+    assert local_us.is_possible_with_reason() == .IsPossibleLocalOnly
+    assert !local_us.is_valid()
+}
+
+test "extended_global_30_countries_validity_and_formatting" {
+    let cases: [(str, CountryId, u16); 30] = [
+        ("+31 6 12345678", .NL, 31u16),
+        ("+41 44 668 18 00", .CH, 41u16),
+        ("+43 1 58858", .AT, 43u16),
+        ("+46 70 123 45 67", .SE, 46u16),
+        ("+47 412 34 567", .NO, 47u16),
+        ("+45 32 12 34 56", .DK, 45u16),
+        ("+358 41 2345678", .FI, 358u16),
+        ("+48 512 345 678", .PL, 48u16),
+        ("+353 85 012 3456", .IE, 353u16),
+        ("+972 50 234 5678", .IL, 972u16),
+        ("+27 71 123 4567", .ZA, 27u16),
+        ("+852 5123 4567", .HK, 852u16),
+        ("+886 912 345 678", .TW, 886u16),
+        ("+7 912 345-67-89", .RU, 7u16),
+        ("+90 501 234 56 78", .TR, 90u16),
+        ("+966 51 234 5678", .SA, 966u16),
+        ("+971 50 123 4567", .AE, 971u16),
+        ("+62 812-345-678", .ID, 62u16),
+        ("+63 905 123 4567", .PH, 63u16),
+        ("+66 81 234 5678", .TH, 66u16),
+        ("+84 91 234 56 78", .VN, 84u16),
+        ("+60 12-345 6789", .MY, 60u16),
+        ("+234 802 123 4567", .NG, 234u16),
+        ("+20 10 01234567", .EG, 20u16),
+        ("+380 50 123 4567", .UA, 380u16),
+        ("+420 601 123 456", .CZ, 420u16),
+        ("+40 712 034 567", .RO, 40u16),
+        ("+30 691 234 5678", .GR, 30u16),
+        ("+36 20 123 4567", .HU, 36u16),
+        ("+56 9 6123 4567", .CL, 56u16),
+    ]
+    let i: u64 = 0u64
+    while i < 30u64 {
+        let c: (str, CountryId, u16) = cases[i]
+        let p: PhoneNumber = parse(.None, c.0)?
+        assert p.country_code() == c.2
+        assert p.country_id() == .Some(c.1)
+        assert p.is_valid()
+        assert p.is_possible()
+        let e164: str = p.format(.E164)?
+        let rt: PhoneNumber = parse(.None, e164)?
+        assert rt.code.value == p.code.value && rt.national == p.national
+        i += 1u64
+    }
+}
+
+test "non_geo_calling_codes_and_format_error" {
+    let ng_cases: [(str, u16, Type); 4] = [
+        ("+800 1234 5678", 800u16, .TollFree),
+        ("+808 1234 5678", 808u16, .SharedCost),
+        ("+878 1012 3456 7890", 878u16, .Voip),
+        ("+979 123 456 789", 979u16, .PremiumRate),
+    ]
+    let i: u64 = 0u64
+    while i < 4u64 {
+        let c: (str, u16, Type) = ng_cases[i]
+        let p: PhoneNumber = parse(.None, c.0)?
+        assert p.country_code() == c.1
+        assert p.country_id() == .None
+        assert p.is_valid()
+        assert p.number_type() == c.2
+        let e164: str = p.format(.E164)?
+        assert e164.starts_with("+")
+        i += 1u64
+    }
+    // Formatting a manually constructed invalid country code fails with FormatError.InvalidCountryCode
+    let bad: PhoneNumber = PhoneNumber {
+        code: CountryCode.new(999u16, .Plus),
+        national: NationalNumber.new(1234567u64, 0u8)?,
+        extension: .None,
+        carrier: .None,
+    }
+    assert !bad.is_valid()
+    assert !bad.is_possible()
+    assert bad.is_possible_with_reason() == .InvalidCountryCode
+    assert bad.number_type() == .Unknown
+    assert (try bad.format(.E164)) == .Err(.InvalidCountryCode)
+}
+
+test "latin_america_and_europe_carrier_and_extension_rules" {
+    // Colombia, Peru, Uruguay, Belgium, Switzerland, Netherlands
+    let co: PhoneNumber = parse(.None, "+57 321 1234567")?
+    assert co.is_valid() && co.country_id() == .Some(.CO) && co.number_type() == .Mobile
+
+    let pe: PhoneNumber = parse(.None, "+51 912 345 678")?
+    assert pe.is_valid() && pe.country_id() == .Some(.PE) && pe.number_type() == .Mobile
+
+    let uy: PhoneNumber = parse(.None, "+598 94 231 234")?
+    assert uy.is_valid() && uy.country_id() == .Some(.UY) && uy.number_type() == .Mobile
+
+    // Brazil carrier selection code formatting in National vs International
+    let br_car: PhoneNumber = parse(.Some(.BR), "015 11 98765-4321")?
+    assert br_car.carrier == .Some("15")
+    assert br_car.national_number() == 11987654321u64
+    assert br_car.is_valid()
+    assert br_car.format(.E164)? == "+5511987654321"
+    assert br_car.format(.International)? == "+55 11 98765-4321"
+    assert br_car.format(.National)? == "0 15 (11) 98765-4321"
+
+    // Natural Spanish "anexo" and Italian "int." extensions
+    let cl_ext: PhoneNumber = parse(.Some(.CL), "+56 2 2123 4567 anexo 42")?
+    assert cl_ext.extension == .Some("42")
+    assert cl_ext.format(.Rfc3966)? == "tel:+56-2-2123-4567;ext=42"
+
+    let it_ext: PhoneNumber = parse(.Some(.IT), "+39 02 3661 8300 int. 7")?
+    assert it_ext.extension == .Some("7")
+    assert it_ext.italian_leading_zero()
+    assert it_ext.format(.Rfc3966)? == "tel:+39-02-3661-8300;ext=7"
+}
+
+test "national_number_and_fixed_conversion_edge_cases" {
+    assert (try NationalNumber.new(72_057_594_037_927_936u64, 0u8)) == .Err(.TooLong)
+    let nn: NationalNumber = NationalNumber.new(236618300u64, 1u8)?
+    assert nn.italian_leading_zero()
+    assert nn.zeros() == 1u8
+    assert nn.value() == 236618300u64
+
+    let fixed: PhoneNumberFixed = parse_fixed(.Some(.BR), "(11) 98765-4321 ext. 88")?
+    assert fixed.country_code() == 55u16
+    assert fixed.national_number() == 11987654321u64
+    assert fixed.has_extension()
+    assert !fixed.has_carrier()
+    let owned: PhoneNumber = fixed.to_phone_number()
+    assert owned.extension == .Some("88")
+    assert owned.format(.E164)? == fixed.format(.E164)?
+    assert owned.format(.International)? == fixed.format(.International)?
+    assert owned.format(.National)? == fixed.format(.National)?
+    assert owned.format(.Rfc3966)? == fixed.format(.Rfc3966)?
+}
+
+test "upstream_ghsa_advisory_crafted_rfc3966_zero_traps" {
+    let crafted: [str; 15] = [
+        ".;phone-context=",
+        "+dwPAA;phone-context=AA",
+        ";phone-context=",
+        "tel:;phone-context=+",
+        "tel:+;phone-context=",
+        "+;phone-context=",
+        "tel:;phone-context=",
+        "+;phone-context=é",
+        "tel:é;phone-context=+é",
+        "+1;phone-context=ééé",
+        "+\u{0080};phone-context=",
+        "tel:0;phone-context=+\u{10000}",
+        "+\u{1F4A9};phone-context=\u{1F4A9}",
+        "tel:+\u{FF1B}phone-context=",
+        "+\u{FFFC};phone-context=\u{FFFC}",
+    ]
+    let i: u64 = 0u64
+    while i < 15u64 {
+        let _ = try parse_fixed(.None, crafted[i])
+        let _ = try parse_fixed(.Some(.US), crafted[i])
+        i += 1u64
+    }
+    assert (try parse(.None, ".;phone-context=")).is_err()
+    assert (try parse(.None, "+dwPAA;phone-context=AA")).is_err()
+}

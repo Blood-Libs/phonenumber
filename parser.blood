@@ -1,0 +1,370 @@
+/// International phone number parser (`parse`, `parse_fixed`, `parse_str`).
+///
+/// Supports RFC 3966 `tel:` URIs, E.164, international/IDD prefixes, national
+/// prefixes & carrier transforms, vanity alpha numbers, Unicode/fullwidth digits,
+/// and extensions — with `parse_fixed` proven `@budget(max_heap_allocs: 0)`.
+namespace phonenumber
+
+priv fn parse_u16_digits(b: [u8]) -> u16 fails { ParseError } {
+    let n: u64 = b.len()
+    if n == 0u64 || n > 5u64 {
+        fail .MalformedInteger
+    }
+    let v: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        let ch: u8 = b[i]
+        if ch < 48u8 || ch > 57u8 {
+            fail .MalformedInteger
+        }
+        v = v * 10u64 + (ch - 48u8).to_u64()
+        i += 1u64
+    }
+    if v > 65535u64 {
+        fail .MalformedInteger
+    }
+    v.to_u16()
+}
+
+priv fn bytes_starts_with(hay: [u8], needle: [u8]) -> bool {
+    let nl: u64 = needle.len()
+    if nl > hay.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < nl {
+        if hay[i] != needle[i] {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn shift_left_64(mut buf: [u8; 64], len: u64, drop: u64) -> u64 {
+    if drop == 0u64 {
+        return len
+    }
+    if drop >= len {
+        return 0u64
+    }
+    let new_len: u64 = len - drop
+    let i: u64 = 0u64
+    while i < new_len {
+        buf[i] = buf[i + drop]
+        i += 1u64
+    }
+    new_len
+}
+
+priv fn copy_slice_to_carrier(src: [u8], mut dst: [u8; 16]) -> u8 {
+    let n: u64 = if src.len() > 16u64 { 16u64 } else { src.len() }
+    let i: u64 = 0u64
+    while i < n {
+        dst[i] = src[i]
+        i += 1u64
+    }
+    n.to_u8()
+}
+
+priv fn write_u16_digits(v: u16, mut dst: [u8; 6]) -> u64 {
+    if v == 0u16 {
+        dst[0u64] = 48u8
+        return 1u64
+    }
+    let tmp: [u8; 6] = [0u8; 6]
+    let len: u64 = 0u64
+    let cur: u64 = v.to_u64()
+    while cur > 0u64 {
+        tmp[len] = (48u64 + (cur % 10u64)).to_u8()
+        cur = cur / 10u64
+        len += 1u64
+    }
+    let i: u64 = 0u64
+    while i < len {
+        dst[i] = tmp[len - 1u64 - i]
+        i += 1u64
+    }
+    len
+}
+
+/// Apply `nationalPrefixForParsing` + `nationalPrefixTransformRule` (exact port of `helper::national_number`
+/// and `parser/mod.rs:80-93`) in-place on stack buffers. Zero heap allocations.
+priv fn strip_national_prefix(
+    ti: u16,
+    mut nat_buf: [u8; 64],
+    nat_len: u64,
+    mut car_buf: [u8; 16],
+    car_len: u8,
+) -> (u64, u8) {
+    let pot_buf: [u8; 64] = nat_buf
+    let pot_len: u64 = nat_len
+    let pot_car_buf: [u8; 16] = car_buf
+    let pot_car_len: u8 = car_len
+
+    let npp_pat: u16 = terr_npp_pat(ti)
+    if npp_pat == PAT_NONE {
+        if terr_has_np(ti) {
+            let np_sp: SmallSpan = terr_np_span(ti)
+            let np: [u8] = SMALL_STR[np_sp.start..np_sp.end]
+            if bytes_starts_with(pot_buf[0u64..pot_len], np) {
+                pot_len = shift_left_64(mut pot_buf, pot_len, np.len())
+            }
+        }
+    } else {
+        let caps: Captures = pat_match_captures(npp_pat, pot_buf[0u64..pot_len], false)
+        if caps.matched {
+            let gen_idx: u16 = terr_desc_idx(ti, SLOT_GENERAL)
+            let viable: bool = gen_idx != DESC_NONE && desc_matches(read_desc(gen_idx), pot_buf[0u64..pot_len])
+            let npp_caps: u64 = terr_npp_caps(ti).to_u64()
+            let has_first: bool = npp_caps >= 1u64 && caps.starts[1u64] != CAP_UNSET && caps.ends[1u64] != CAP_UNSET
+            let last_g: u64 = npp_caps
+            let has_last: bool = caps.starts[last_g] != CAP_UNSET && caps.ends[last_g] != CAP_UNSET
+
+            if !terr_has_npt(ti) || !has_last {
+                if has_last {
+                    let ls: u64 = caps.starts[last_g].to_u64()
+                    let le: u64 = caps.ends[last_g].to_u64()
+                    if le <= pot_len && ls <= le {
+                        pot_car_len = copy_slice_to_carrier(pot_buf[ls..le], mut pot_car_buf)
+                    }
+                }
+                pot_len = shift_left_64(mut pot_buf, pot_len, caps.end_pos.to_u64())
+            } else {
+                // Expand `nationalPrefixTransformRule` (replacing `$1`, `$2`) + remaining suffix
+                let npt_sp: SmallSpan = terr_npt_span(ti)
+                let npt: [u8] = SMALL_STR[npt_sp.start..npt_sp.end]
+                let tr_buf: [u8; 64] = [0u8; 64]
+                let tr_len: u64 = 0u64
+                let k: u64 = 0u64
+                let npt_n: u64 = npt.len()
+                while k < npt_n && tr_len < 64u64 {
+                    if npt[k] == 36u8 && k + 1u64 < npt_n && npt[k + 1u64] >= 49u8 && npt[k + 1u64] <= 53u8 {
+                        let g: u64 = (npt[k + 1u64] - 48u8).to_u64()
+                        if caps.starts[g] != CAP_UNSET && caps.ends[g] != CAP_UNSET {
+                            let gs: u64 = caps.starts[g].to_u64()
+                            let ge: u64 = caps.ends[g].to_u64()
+                            let p: u64 = gs
+                            while p < ge && p < pot_len && tr_len < 64u64 {
+                                tr_buf[tr_len] = pot_buf[p]
+                                tr_len += 1u64
+                                p += 1u64
+                            }
+                        }
+                        k += 2u64
+                    } else {
+                        tr_buf[tr_len] = npt[k]
+                        tr_len += 1u64
+                        k += 1u64
+                    }
+                }
+                let rem: u64 = caps.end_pos.to_u64()
+                while rem < pot_len && tr_len < 64u64 {
+                    tr_buf[tr_len] = pot_buf[rem]
+                    tr_len += 1u64
+                    rem += 1u64
+                }
+                let tr_ok: bool = !viable || (gen_idx != DESC_NONE && desc_matches(read_desc(gen_idx), tr_buf[0u64..tr_len]))
+                if tr_ok {
+                    if has_first {
+                        let fs: u64 = caps.starts[1u64].to_u64()
+                        let fe: u64 = caps.ends[1u64].to_u64()
+                        if fe <= pot_len && fs <= fe {
+                            pot_car_len = copy_slice_to_carrier(pot_buf[fs..fe], mut pot_car_buf)
+                        }
+                    }
+                    pot_buf = tr_buf
+                    pot_len = tr_len
+                }
+            }
+        }
+    }
+
+    // Matching `parser/mod.rs:84-88`: strip `national_prefix` again if still present.
+    if terr_has_np(ti) {
+        let np_sp: SmallSpan = terr_np_span(ti)
+        let np: [u8] = SMALL_STR[np_sp.start..np_sp.end]
+        if bytes_starts_with(pot_buf[0u64..pot_len], np) {
+            pot_len = shift_left_64(mut pot_buf, pot_len, np.len())
+        }
+    }
+
+    if validate_length_for_terr(ti, pot_len, .Unknown) != .TooShort {
+        nat_buf = pot_buf
+        car_buf = pot_car_buf
+        return (pot_len, pot_car_len)
+    }
+    (nat_len, car_len)
+}
+
+/// Parse an international phone number into a stack-allocated `PhoneNumberFixed`.
+/// Strictly zero heap allocations (`@budget(max_heap_allocs: 0)`).
+pub fn parse_fixed(country: Option<CountryId>, input: str) -> PhoneNumberFixed fails { ParseError } {
+    let raw: RawParsed = match parse_rfc3966(input) {
+        .Some(r) => r,
+        .None => parse_natural(input)?,
+    }
+    let nat_slice: [u8] = input[raw.national.start..raw.national.end]
+    if !is_viable_bytes(nat_slice) {
+        fail .NoNumber
+    }
+
+    let idd_pat: u16 = match country {
+        .Some(cid) => terr_ip_pat(cid.to_index()),
+        .None => PAT_NONE,
+    }
+
+    let nat_buf: [u8; 64] = [0u8; 64]
+    let nat_len: u64 = 0u64
+    let pre_buf: [u8; 64] = [0u8; 64]
+    let pre_len: u64 = 0u64
+    let has_pre: bool = raw.prefix.present
+    let ext_buf: [u8; 40] = [0u8; 40]
+    let ext_len: u8 = if raw.extension.present {
+        normalize_ext_into(input[raw.extension.start..raw.extension.end], mut ext_buf)
+    } else {
+        0u8
+    }
+    let car_buf: [u8; 16] = [0u8; 16]
+    let car_len: u8 = 0u8
+
+    // Step 1: International prefix / '+' / IDD stripping & normalization (`helper::international_prefix`).
+    let source: Source = .Default
+    if has_pre {
+        source = .Plus
+        nat_len = normalize_digits_into(nat_slice, mut nat_buf)
+        pre_len = normalize_digits_into(input[raw.prefix.start..raw.prefix.end], mut pre_buf)
+    } else {
+        // Count leading plus chars (`+` or fullwidth `＋`)
+        let plus_end: u64 = 0u64
+        let n_len: u64 = nat_slice.len()
+        while plus_end < n_len {
+            let dec: (u32, u64) = decode_utf8(nat_slice, plus_end)
+            if is_plus_scalar(dec.0) {
+                plus_end += dec.1
+            } else {
+                break
+            }
+        }
+        if plus_end > 0u64 {
+            source = .Plus
+            nat_len = normalize_digits_into(nat_slice[plus_end..n_len], mut nat_buf)
+        } else {
+            source = .Default
+            nat_len = normalize_digits_into(nat_slice, mut nat_buf)
+        }
+        // Check if IDD pattern matches at start of normalized national digits
+        if idd_pat != PAT_NONE {
+            if pat_match_end(idd_pat, nat_buf[0u64..nat_len], false) is .Some(idd_end) {
+                if idd_end == nat_len || nat_buf[idd_end] != 48u8 {
+                    if source != .Plus {
+                        source = .Idd
+                    }
+                    nat_len = shift_left_64(mut nat_buf, nat_len, idd_end)
+                }
+            }
+        }
+    }
+
+    // Step 2: Country calling code resolution (`helper::country_code`).
+    let code_val: u16 = 0u16
+    match source {
+        .Plus | .Idd | .Number => {
+            if nat_len <= MIN_LENGTH_FOR_NSN {
+                fail .TooShortNsn
+            }
+            if has_pre {
+                let parsed_cc: u16 = parse_u16_digits(pre_buf[0u64..pre_len])?
+                if !is_valid_country_code(parsed_cc) {
+                    fail .InvalidCountryCode
+                }
+                code_val = parsed_cc
+            } else {
+                if nat_len == 0u64 || nat_buf[0u64] == 48u8 {
+                    fail .InvalidCountryCode
+                }
+                let found: bool = false
+                let clen: u64 = 1u64
+                while clen <= MAX_LENGTH_FOR_COUNTRY_CODE && clen <= nat_len {
+                    let cand: u16 = parse_u16_digits(nat_buf[0u64..clen])?
+                    if is_valid_country_code(cand) {
+                        code_val = cand
+                        nat_len = shift_left_64(mut nat_buf, nat_len, clen)
+                        found = true
+                        break
+                    }
+                    clen += 1u64
+                }
+                if !found {
+                    fail .InvalidCountryCode
+                }
+            }
+        },
+        .Default => {
+            let .Some(cid) = country else {
+                fail .InvalidCountryCode
+            }
+            let ti: u16 = cid.to_index()
+            let cc: u16 = terr_country_code(ti)
+            let cc_buf: [u8; 6] = [0u8; 6]
+            let cc_len: u64 = write_u16_digits(cc, mut cc_buf)
+            let gen_idx: u16 = terr_desc_idx(ti, SLOT_GENERAL)
+            if bytes_starts_with(nat_buf[0u64..nat_len], cc_buf[0u64..cc_len]) {
+                let matches_gen: bool = gen_idx != DESC_NONE && desc_matches(read_desc(gen_idx), nat_buf[0u64..nat_len])
+                let poss: bool = validate_length_for_terr(ti, nat_len, .Unknown).is_possible()
+                if !matches_gen || !poss {
+                    source = .Number
+                    nat_len = shift_left_64(mut nat_buf, nat_len, cc_len)
+                }
+            }
+            code_val = cc
+        },
+    }
+
+    // Step 3: Resolve metadata territory for national prefix stripping.
+    let meta_ti: Option<u16> = match country {
+        .Some(cid) => .Some(cid.to_index()),
+        .None => {
+            let z: u64 = 0u64
+            while z < nat_len && nat_buf[z] == 48u8 {
+                z += 1u64
+            }
+            source_for_terr(code_val, nat_buf[z..nat_len])
+        },
+    }
+
+    // Step 4: Strip national prefix & extract carrier code if metadata is available.
+    if meta_ti is .Some(ti) {
+        let stripped: (u64, u8) = strip_national_prefix(ti, mut nat_buf, nat_len, mut car_buf, car_len)
+        nat_len = stripped.0
+        car_len = stripped.1
+    }
+
+    // Step 5: Enforce ITU-T E.164 NSN length bounds.
+    if nat_len < MIN_LENGTH_FOR_NSN {
+        fail .TooShortNsn
+    }
+    if nat_len > MAX_LENGTH_FOR_NSN {
+        fail .TooLong
+    }
+
+    let national: NationalNumber = NationalNumber.from_digits(nat_buf[0u64..nat_len])?
+    PhoneNumberFixed {
+        code: CountryCode { value: code_val, source: source },
+        national: national,
+        ext_len: ext_len,
+        ext_buf: ext_buf,
+        carrier_len: car_len,
+        carrier_buf: car_buf,
+    }
+}
+
+/// Parse an international phone number string using an optional default `CountryId` hint.
+pub fn parse(country: Option<CountryId>, input: str) -> PhoneNumber fails { ParseError } {
+    parse_fixed(country, input)?.to_phone_number()
+}
+
+/// Parse an international phone number string without a default country hint (e.g. `"+1 650 253 0000"`).
+pub fn parse_str(input: str) -> PhoneNumber fails { ParseError } {
+    parse(.None, input)?
+}

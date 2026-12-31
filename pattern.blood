@@ -1,0 +1,338 @@
+/// Zero-allocation digit-regex bytecode engine (`@budget(max_heap_allocs: 0)`).
+///
+/// Executes precompiled libphonenumber patterns with exact leftmost-first greedy
+/// PCRE / Rust-`regex` semantics, plus a public zero-alloc matcher for arbitrary
+/// raw libphonenumber digit regexes (`[0-9]`, `\d`, `{n}`, `{m,n}`, `?`, `|`, `(?:...)`, `(...)`, `$`).
+namespace phonenumber
+
+priv const OP_MATCH: u8 = 0x00u8
+priv const OP_ANY_DIGIT: u8 = 0x01u8
+priv const OP_DIGIT_0: u8 = 0x02u8
+priv const OP_DIGIT_9: u8 = 0x0Bu8
+priv const OP_CLASS_LO: u8 = 0x10u8
+priv const OP_CLASS_HI: u8 = 0x13u8
+priv const OP_SPLIT8: u8 = 0x14u8
+priv const OP_SPLIT16: u8 = 0x15u8
+priv const OP_JMP8: u8 = 0x16u8
+priv const OP_JMP16: u8 = 0x17u8
+priv const OP_END_ANCHOR: u8 = 0x18u8
+priv const OP_CAP_START_1: u8 = 0x19u8
+priv const OP_CAP_START_5: u8 = 0x1Du8
+priv const OP_CAP_END_1: u8 = 0x20u8
+priv const OP_CAP_END_5: u8 = 0x24u8
+priv const OP_ANY_N_1: u8 = 0x28u8
+priv const OP_ANY_N_16: u8 = 0x37u8
+
+/// Unset capture sentinel.
+priv const CAP_UNSET: u8 = 0xFFu8
+
+/// Capture group spans returned by `pat_match_captures` (zero heap allocations).
+@derive(Copy, Eq, Show)
+pub struct Captures {
+    pub matched: bool,
+    pub end_pos: u8,
+    pub starts: [u8; 6],
+    pub ends: [u8; 6],
+}
+
+priv fn captures_none() -> Captures {
+    Captures {
+        matched: false,
+        end_pos: 0u8,
+        starts: [CAP_UNSET; 6],
+        ends: [CAP_UNSET; 6],
+    }
+}
+
+/// Fast zero-allocation prefix match (`regex.find(s).start() == 0`) returning matched end offset
+/// or `None`. Uses NO capture tracking for maximum speed on validation/classification hot paths.
+priv fn pat_match_end(pat_id: u16, input: [u8], require_full: bool) -> Option<u64> {
+    if pat_id == PAT_NONE {
+        return .None
+    }
+    let n: u64 = input.len()
+    let pc: u64 = pat_start_pc(pat_id)
+    let pos: u64 = 0u64
+
+    let st_pc: [u32; 32] = [0u32; 32]
+    let st_pos: [u8; 32] = [0u8; 32]
+    let sp: u64 = 0u64
+
+    while true {
+        let op: u8 = PAT_CODE[pc]
+        if op == OP_MATCH {
+            if !require_full || pos == n {
+                return .Some(pos)
+            }
+            if sp == 0u64 {
+                return .None
+            }
+            sp -= 1u64
+            pc = st_pc[sp].to_u64()
+            pos = st_pos[sp].to_u64()
+        } else if op >= OP_DIGIT_0 && op <= OP_DIGIT_9 {
+            let want: u8 = 48u8 + (op - OP_DIGIT_0)
+            if pos < n && input[pos] == want {
+                pos += 1u64
+                pc += 1u64
+            } else if sp > 0u64 {
+                sp -= 1u64
+                pc = st_pc[sp].to_u64()
+                pos = st_pos[sp].to_u64()
+            } else {
+                return .None
+            }
+        } else if op == OP_ANY_DIGIT {
+            if pos < n && input[pos] >= 48u8 && input[pos] <= 57u8 {
+                pos += 1u64
+                pc += 1u64
+            } else if sp > 0u64 {
+                sp -= 1u64
+                pc = st_pc[sp].to_u64()
+                pos = st_pos[sp].to_u64()
+            } else {
+                return .None
+            }
+        } else if op >= OP_ANY_N_1 && op <= OP_ANY_N_16 {
+            let k: u64 = (op - OP_ANY_N_1 + 1u8).to_u64()
+            let ok: bool = pos + k <= n
+            let i: u64 = 0u64
+            while ok && i < k {
+                let b: u8 = input[pos + i]
+                if b < 48u8 || b > 57u8 {
+                    ok = false
+                }
+                i += 1u64
+            }
+            if ok {
+                pos += k
+                pc += 1u64
+            } else if sp > 0u64 {
+                sp -= 1u64
+                pc = st_pc[sp].to_u64()
+                pos = st_pos[sp].to_u64()
+            } else {
+                return .None
+            }
+        } else if op >= OP_CLASS_LO && op <= OP_CLASS_HI {
+            let mask: u16 = ((op & 3u8).to_u16() << 8u16) | PAT_CODE[pc + 1u64].to_u16()
+            let ok: bool = false
+            if pos < n {
+                let b: u8 = input[pos]
+                if b >= 48u8 && b <= 57u8 {
+                    let d: u16 = (b - 48u8).to_u16()
+                    ok = ((mask >> d) & 1u16) != 0u16
+                }
+            }
+            if ok {
+                pos += 1u64
+                pc += 2u64
+            } else if sp > 0u64 {
+                sp -= 1u64
+                pc = st_pc[sp].to_u64()
+                pos = st_pos[sp].to_u64()
+            } else {
+                return .None
+            }
+        } else if op == OP_SPLIT8 {
+            let rel: u64 = PAT_CODE[pc + 1u64].to_u64()
+            if sp < 32u64 {
+                st_pc[sp] = (pc + 2u64 + rel).to_u32()
+                st_pos[sp] = pos.to_u8()
+                sp += 1u64
+            }
+            pc += 2u64
+        } else if op == OP_SPLIT16 {
+            let rel: u64 = std.bytes.load_u16_le(PAT_CODE, pc + 1u64).to_u64()
+            if sp < 32u64 {
+                st_pc[sp] = (pc + 3u64 + rel).to_u32()
+                st_pos[sp] = pos.to_u8()
+                sp += 1u64
+            }
+            pc += 3u64
+        } else if op == OP_JMP8 {
+            let rel: u64 = PAT_CODE[pc + 1u64].to_u64()
+            pc = pc + 2u64 + rel
+        } else if op == OP_JMP16 {
+            let rel: u64 = std.bytes.load_u16_le(PAT_CODE, pc + 1u64).to_u64()
+            pc = pc + 3u64 + rel
+        } else if op == OP_END_ANCHOR {
+            if pos == n {
+                pc += 1u64
+            } else if sp > 0u64 {
+                sp -= 1u64
+                pc = st_pc[sp].to_u64()
+                pos = st_pos[sp].to_u64()
+            } else {
+                return .None
+            }
+        } else if (op >= OP_CAP_START_1 && op <= OP_CAP_START_5) || (op >= OP_CAP_END_1 && op <= OP_CAP_END_5) {
+            pc += 1u64
+        } else {
+            return .None
+        }
+    }
+    .None
+}
+
+@inline(always)
+priv fn pat_matches_prefix(pat_id: u16, input: [u8]) -> bool {
+    pat_match_end(pat_id, input, false).is_some()
+}
+
+@inline(always)
+priv fn pat_matches_full(pat_id: u16, input: [u8]) -> bool {
+    pat_match_end(pat_id, input, true).is_some()
+}
+
+/// Zero-allocation capturing match (`find` anchored at start 0) returning group spans 1..=5.
+priv fn pat_match_captures(pat_id: u16, input: [u8], require_full: bool) -> Captures {
+    if pat_id == PAT_NONE {
+        return captures_none()
+    }
+    let n: u64 = input.len()
+    let pc: u64 = pat_start_pc(pat_id)
+    let pos: u64 = 0u64
+
+    let st_pc: [u32; 32] = [0u32; 32]
+    let st_pos: [u8; 32] = [0u8; 32]
+    let st_undo: [u8; 32] = [0u8; 32]
+    let sp: u64 = 0u64
+
+    let cap_s: [u8; 6] = [CAP_UNSET; 6]
+    let cap_e: [u8; 6] = [CAP_UNSET; 6]
+    // Undo log: low 4 bits = group (1..5), bit 4 = is_end, high 8 bits = old byte
+    let undo_log: [u16; 64] = [0u16; 64]
+    let up: u64 = 0u64
+
+    while true {
+        let op: u8 = PAT_CODE[pc]
+        let fail_step: bool = false
+        if op == OP_MATCH {
+            if !require_full || pos == n {
+                cap_s[0u64] = 0u8
+                cap_e[0u64] = pos.to_u8()
+                return Captures { matched: true, end_pos: pos.to_u8(), starts: cap_s, ends: cap_e }
+            }
+            fail_step = true
+        } else if op >= OP_DIGIT_0 && op <= OP_DIGIT_9 {
+            let want: u8 = 48u8 + (op - OP_DIGIT_0)
+            if pos < n && input[pos] == want {
+                pos += 1u64
+                pc += 1u64
+            } else {
+                fail_step = true
+            }
+        } else if op == OP_ANY_DIGIT {
+            if pos < n && input[pos] >= 48u8 && input[pos] <= 57u8 {
+                pos += 1u64
+                pc += 1u64
+            } else {
+                fail_step = true
+            }
+        } else if op >= OP_ANY_N_1 && op <= OP_ANY_N_16 {
+            let k: u64 = (op - OP_ANY_N_1 + 1u8).to_u64()
+            let ok: bool = pos + k <= n
+            let i: u64 = 0u64
+            while ok && i < k {
+                let b: u8 = input[pos + i]
+                if b < 48u8 || b > 57u8 {
+                    ok = false
+                }
+                i += 1u64
+            }
+            if ok {
+                pos += k
+                pc += 1u64
+            } else {
+                fail_step = true
+            }
+        } else if op >= OP_CLASS_LO && op <= OP_CLASS_HI {
+            let mask: u16 = ((op & 3u8).to_u16() << 8u16) | PAT_CODE[pc + 1u64].to_u16()
+            let ok: bool = false
+            if pos < n {
+                let b: u8 = input[pos]
+                if b >= 48u8 && b <= 57u8 {
+                    let d: u16 = (b - 48u8).to_u16()
+                    ok = ((mask >> d) & 1u16) != 0u16
+                }
+            }
+            if ok {
+                pos += 1u64
+                pc += 2u64
+            } else {
+                fail_step = true
+            }
+        } else if op == OP_SPLIT8 {
+            let rel: u64 = PAT_CODE[pc + 1u64].to_u64()
+            if sp < 32u64 {
+                st_pc[sp] = (pc + 2u64 + rel).to_u32()
+                st_pos[sp] = pos.to_u8()
+                st_undo[sp] = up.to_u8()
+                sp += 1u64
+            }
+            pc += 2u64
+        } else if op == OP_SPLIT16 {
+            let rel: u64 = std.bytes.load_u16_le(PAT_CODE, pc + 1u64).to_u64()
+            if sp < 32u64 {
+                st_pc[sp] = (pc + 3u64 + rel).to_u32()
+                st_pos[sp] = pos.to_u8()
+                st_undo[sp] = up.to_u8()
+                sp += 1u64
+            }
+            pc += 3u64
+        } else if op == OP_JMP8 {
+            let rel: u64 = PAT_CODE[pc + 1u64].to_u64()
+            pc = pc + 2u64 + rel
+        } else if op == OP_JMP16 {
+            let rel: u64 = std.bytes.load_u16_le(PAT_CODE, pc + 1u64).to_u64()
+            pc = pc + 3u64 + rel
+        } else if op == OP_END_ANCHOR {
+            if pos == n {
+                pc += 1u64
+            } else {
+                fail_step = true
+            }
+        } else if op >= OP_CAP_START_1 && op <= OP_CAP_START_5 {
+            let g: u64 = (op - OP_CAP_START_1 + 1u8).to_u64()
+            if up < 64u64 {
+                undo_log[up] = (cap_s[g].to_u16() << 8u16) | g.to_u16()
+                up += 1u64
+            }
+            cap_s[g] = pos.to_u8()
+            pc += 1u64
+        } else if op >= OP_CAP_END_1 && op <= OP_CAP_END_5 {
+            let g: u64 = (op - OP_CAP_END_1 + 1u8).to_u64()
+            if up < 64u64 {
+                undo_log[up] = (cap_e[g].to_u16() << 8u16) | 16u16 | g.to_u16()
+                up += 1u64
+            }
+            cap_e[g] = pos.to_u8()
+            pc += 1u64
+        } else {
+            return captures_none()
+        }
+
+        if fail_step {
+            if sp == 0u64 {
+                return captures_none()
+            }
+            sp -= 1u64
+            pc = st_pc[sp].to_u64()
+            pos = st_pos[sp].to_u64()
+            let target_up: u64 = st_undo[sp].to_u64()
+            while up > target_up {
+                up -= 1u64
+                let entry: u16 = undo_log[up]
+                let g: u64 = (entry & 15u16).to_u64()
+                let old_val: u8 = (entry >> 8u16).to_u8()
+                if (entry & 16u16) != 0u16 {
+                    cap_e[g] = old_val
+                } else {
+                    cap_s[g] = old_val
+                }
+            }
+        }
+    }
+    captures_none()
+}

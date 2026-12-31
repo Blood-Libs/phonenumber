@@ -1,0 +1,464 @@
+/// Phone number viability checking, E.164 validity, possible-length checking,
+/// territory resolution, and number-type classification — strictly zero heap allocations.
+namespace phonenumber
+
+/// Decode one UTF-8 scalar at byte index `at` in `b`. Returns `(codepoint, byte_len)`.
+/// Never traps on malformed UTF-8 (emits `0xFFFD`, len 1).
+@inline(always)
+priv fn decode_utf8(b: [u8], at: u64) -> (u32, u64) {
+    let n: u64 = b.len()
+    let b0: u8 = b[at]
+    if b0 < 0x80u8 {
+        return (b0.to_u32(), 1u64)
+    }
+    if (b0 & 0xE0u8) == 0xC0u8 && at + 1u64 < n {
+        let b1: u8 = b[at + 1u64]
+        if (b1 & 0xC0u8) == 0x80u8 {
+            let cp: u32 = (((b0 & 0x1Fu8).to_u32()) << 6u32) | ((b1 & 0x3Fu8).to_u32())
+            if cp >= 0x80u32 {
+                return (cp, 2u64)
+            }
+        }
+    } else if (b0 & 0xF0u8) == 0xE0u8 && at + 2u64 < n {
+        let b1: u8 = b[at + 1u64]
+        let b2: u8 = b[at + 2u64]
+        if (b1 & 0xC0u8) == 0x80u8 && (b2 & 0xC0u8) == 0x80u8 {
+            let cp: u32 = (((b0 & 0x0Fu8).to_u32()) << 12u32)
+                | (((b1 & 0x3Fu8).to_u32()) << 6u32)
+                | ((b2 & 0x3Fu8).to_u32())
+            if cp >= 0x800u32 {
+                return (cp, 3u64)
+            }
+        }
+    } else if (b0 & 0xF8u8) == 0xF0u8 && at + 3u64 < n {
+        let b1: u8 = b[at + 1u64]
+        let b2: u8 = b[at + 2u64]
+        let b3: u8 = b[at + 3u64]
+        if (b1 & 0xC0u8) == 0x80u8 && (b2 & 0xC0u8) == 0x80u8 && (b3 & 0xC0u8) == 0x80u8 {
+            let cp: u32 = (((b0 & 0x07u8).to_u32()) << 18u32)
+                | (((b1 & 0x3Fu8).to_u32()) << 12u32)
+                | (((b2 & 0x3Fu8).to_u32()) << 6u32)
+                | ((b3 & 0x3Fu8).to_u32())
+            if cp >= 0x10000u32 && cp <= 0x10FFFFu32 {
+                return (cp, 4u64)
+            }
+        }
+    }
+    (0xFFFDu32, 1u64)
+}
+
+/// Map ASCII or Unicode decimal digit scalar to ASCII digit byte (`'0'..'9'`).
+priv fn scalar_to_ascii_digit(cp: u32) -> Option<u8> {
+    if cp >= 0x0030u32 && cp <= 0x0039u32 {
+        return .Some(cp.to_u8())
+    }
+    if cp < 0x0660u32 {
+        return .None
+    }
+    if cp >= 0xFF10u32 && cp <= 0xFF19u32 {
+        return .Some((48u32 + (cp - 0xFF10u32)).to_u8())
+    }
+    if cp >= 0x0660u32 && cp <= 0x0669u32 {
+        return .Some((48u32 + (cp - 0x0660u32)).to_u8())
+    }
+    if cp >= 0x06F0u32 && cp <= 0x06F9u32 {
+        return .Some((48u32 + (cp - 0x06F0u32)).to_u8())
+    }
+    if cp >= 0x07C0u32 && cp <= 0x07C9u32 {
+        return .Some((48u32 + (cp - 0x07C0u32)).to_u8())
+    }
+    if cp >= 0x0966u32 && cp <= 0x096Fu32 {
+        return .Some((48u32 + (cp - 0x0966u32)).to_u8())
+    }
+    if cp >= 0x09E6u32 && cp <= 0x09EFu32 {
+        return .Some((48u32 + (cp - 0x09E6u32)).to_u8())
+    }
+    if cp >= 0x0A66u32 && cp <= 0x0A6Fu32 {
+        return .Some((48u32 + (cp - 0x0A66u32)).to_u8())
+    }
+    if cp >= 0x0AE6u32 && cp <= 0x0AEFu32 {
+        return .Some((48u32 + (cp - 0x0AE6u32)).to_u8())
+    }
+    if cp >= 0x0B66u32 && cp <= 0x0B6Fu32 {
+        return .Some((48u32 + (cp - 0x0B66u32)).to_u8())
+    }
+    if cp >= 0x0BE6u32 && cp <= 0x0BEFu32 {
+        return .Some((48u32 + (cp - 0x0BE6u32)).to_u8())
+    }
+    if cp >= 0x0C66u32 && cp <= 0x0C6Fu32 {
+        return .Some((48u32 + (cp - 0x0C66u32)).to_u8())
+    }
+    if cp >= 0x0CE6u32 && cp <= 0x0CEFu32 {
+        return .Some((48u32 + (cp - 0x0CE6u32)).to_u8())
+    }
+    if cp >= 0x0D66u32 && cp <= 0x0D6Fu32 {
+        return .Some((48u32 + (cp - 0x0D66u32)).to_u8())
+    }
+    if cp >= 0x0E50u32 && cp <= 0x0E59u32 {
+        return .Some((48u32 + (cp - 0x0E50u32)).to_u8())
+    }
+    if cp >= 0x0ED0u32 && cp <= 0x0ED9u32 {
+        return .Some((48u32 + (cp - 0x0ED0u32)).to_u8())
+    }
+    .None
+}
+
+@inline(always)
+priv fn is_plus_scalar(cp: u32) -> bool {
+    cp == 0x002Bu32 || cp == 0xFF0Bu32
+}
+
+@inline(always)
+priv fn is_ascii_alpha(cp: u32) -> bool {
+    (cp >= 0x0041u32 && cp <= 0x005Au32) || (cp >= 0x0061u32 && cp <= 0x007Au32)
+}
+
+priv fn is_punctuation_scalar(cp: u32) -> bool {
+    if cp < 0x80u32 {
+        return cp == 0x2Du32 // '-'
+            || cp == 0x78u32 // 'x'
+            || cp == 0x20u32 // ' '
+            || cp == 0x28u32 // '('
+            || cp == 0x29u32 // ')'
+            || cp == 0x2Eu32 // '.'
+            || cp == 0x5Bu32 // '['
+            || cp == 0x5Du32 // ']'
+            || cp == 0x2Fu32 // '/'
+            || cp == 0x7Eu32 // '~'
+    }
+    (cp >= 0x2010u32 && cp <= 0x2015u32)
+        || cp == 0x2212u32
+        || cp == 0x30FCu32
+        || (cp >= 0xFF0Du32 && cp <= 0xFF0Fu32)
+        || cp == 0x00A0u32
+        || cp == 0x00ADu32
+        || cp == 0x200Bu32
+        || cp == 0x2060u32
+        || cp == 0x3000u32
+        || cp == 0xFF08u32
+        || cp == 0xFF09u32
+        || cp == 0xFF3Bu32
+        || cp == 0xFF3Du32
+        || cp == 0x2053u32
+        || cp == 0x223Cu32
+        || cp == 0xFF5Eu32
+}
+
+/// Check if raw byte slice is a viable phone number (zero heap allocations).
+priv fn is_viable_bytes(b: [u8]) -> bool {
+    let n: u64 = b.len()
+    if n < MIN_LENGTH_FOR_NSN {
+        return false
+    }
+    // Short form: exactly 2 decimal digits.
+    let p0: (u32, u64) = decode_utf8(b, 0u64)
+    if scalar_to_ascii_digit(p0.0).is_some() && p0.1 < n {
+        let p1: (u32, u64) = decode_utf8(b, p0.1)
+        if scalar_to_ascii_digit(p1.0).is_some() && p0.1 + p1.1 == n {
+            return true
+        }
+    }
+    // Long form: many0(plus), then >= 3 digits (with only punctuation/'*' before the 3rd digit),
+    // then any mix of punctuation/'*'/digit/ASCII-alpha until EOF.
+    let i: u64 = 0u64
+    while i < n {
+        let dec: (u32, u64) = decode_utf8(b, i)
+        if is_plus_scalar(dec.0) {
+            i += dec.1
+        } else {
+            break
+        }
+    }
+    let digits: u64 = 0u64
+    while i < n {
+        let dec: (u32, u64) = decode_utf8(b, i)
+        let cp: u32 = dec.0
+        i += dec.1
+        if scalar_to_ascii_digit(cp).is_some() {
+            digits += 1u64
+        } else if is_punctuation_scalar(cp) || cp == 0x2Au32 {
+            // '*' or valid punctuation allowed anywhere after leading pluses
+        } else if is_ascii_alpha(cp) {
+            if digits < 3u64 {
+                return false
+            }
+        } else {
+            return false
+        }
+    }
+    digits >= 3u64
+}
+
+/// Check if the provided string is a viable phone number. Zero heap allocations.
+pub fn is_viable(input: str) -> bool {
+    is_viable_bytes(input)
+}
+
+/// Check if a descriptor matches a normalized ASCII-digit national number.
+@inline(always)
+priv fn desc_matches(d: DescInfo, national: [u8]) -> bool {
+    if d.possible_mask != 0u32 && !mask_contains_len(d.possible_mask, national.len()) {
+        return false
+    }
+    pat_matches_prefix(d.pat_id, national)
+}
+
+@inline(always)
+priv fn terr_slot_matches(ti: u16, slot: u64, national: [u8]) -> bool {
+    let idx: u16 = terr_desc_idx(ti, slot)
+    if idx == DESC_NONE {
+        return false
+    }
+    desc_matches(read_desc(idx), national)
+}
+
+/// Classify the phone number `Type` against a specific territory index. Zero heap allocations.
+priv fn terr_number_type(ti: u16, national: [u8]) -> Type {
+    let gen_idx: u16 = terr_desc_idx(ti, SLOT_GENERAL)
+    if gen_idx == DESC_NONE || !desc_matches(read_desc(gen_idx), national) {
+        return .Unknown
+    }
+    if terr_slot_matches(ti, SLOT_PREMIUM_RATE, national) { return .PremiumRate }
+    if terr_slot_matches(ti, SLOT_TOLL_FREE, national) { return .TollFree }
+    if terr_slot_matches(ti, SLOT_SHARED_COST, national) { return .SharedCost }
+    if terr_slot_matches(ti, SLOT_VOIP, national) { return .Voip }
+    if terr_slot_matches(ti, SLOT_PERSONAL_NUMBER, national) { return .PersonalNumber }
+    if terr_slot_matches(ti, SLOT_PAGER, national) { return .Pager }
+    if terr_slot_matches(ti, SLOT_UAN, national) { return .Uan }
+    if terr_slot_matches(ti, SLOT_VOICEMAIL, national) { return .Voicemail }
+
+    let fix_idx: u16 = terr_desc_idx(ti, SLOT_FIXED_LINE)
+    let mob_idx: u16 = terr_desc_idx(ti, SLOT_MOBILE)
+    if fix_idx != DESC_NONE {
+        let fix_d: DescInfo = read_desc(fix_idx)
+        if desc_matches(fix_d, national) {
+            if mob_idx != DESC_NONE {
+                let mob_d: DescInfo = read_desc(mob_idx)
+                if fix_d.pat_id == mob_d.pat_id || desc_matches(mob_d, national) {
+                    return .FixedLineOrMobile
+                }
+            }
+            return .FixedLine
+        }
+    }
+    if mob_idx != DESC_NONE && desc_matches(read_desc(mob_idx), national) {
+        return .Mobile
+    }
+    .Unknown
+}
+
+/// Resolve the territory index (`0..253`) that owns `(code, national)`, matching `validator::source_for`.
+priv fn source_for_terr(code: u16, national: [u8]) -> Option<u16> {
+    let r: CcRange = cc_lookup(code)
+    if r.count == 0u64 {
+        return .None
+    }
+    if r.count == 1u64 {
+        return .Some(cc_terr_at(r, 0u64))
+    }
+    let i: u64 = 0u64
+    while i < r.count {
+        let ti: u16 = cc_terr_at(r, i)
+        let ld: u16 = terr_ld_pat(ti)
+        if ld != PAT_NONE {
+            if pat_matches_prefix(ld, national) {
+                return .Some(ti)
+            }
+        } else if terr_number_type(ti, national) != .Unknown {
+            return .Some(ti)
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Check length validity against a territory descriptor (`validator::length`).
+priv fn validate_length_for_terr(ti: u16, len: u64, kind: Type) -> Validation {
+    let slot: u64 = match kind {
+        .Unknown => SLOT_GENERAL,
+        .FixedLine | .FixedLineOrMobile => SLOT_FIXED_LINE,
+        .Mobile => SLOT_MOBILE,
+        .TollFree => SLOT_TOLL_FREE,
+        .PremiumRate => SLOT_PREMIUM_RATE,
+        .SharedCost => SLOT_SHARED_COST,
+        .PersonalNumber => SLOT_PERSONAL_NUMBER,
+        .Voip => SLOT_VOIP,
+        .Pager => SLOT_PAGER,
+        .Uan => SLOT_UAN,
+        .Voicemail => SLOT_VOICEMAIL,
+        _ => 99u64,
+    }
+    if slot == 99u64 {
+        return .InvalidLength
+    }
+    let desc_idx: u16 = terr_desc_idx(ti, slot)
+    if desc_idx == DESC_NONE {
+        return .InvalidLength
+    }
+    let d: DescInfo = read_desc(desc_idx)
+    let local_mask: u32 = d.local_mask
+    let gen_idx: u16 = terr_desc_idx(ti, SLOT_GENERAL)
+    let possible_mask: u32 = if d.possible_mask == 0u32 {
+        0u32
+    } else if gen_idx != DESC_NONE {
+        read_desc(gen_idx).possible_mask
+    } else {
+        d.possible_mask
+    }
+    if possible_mask == 0u32 {
+        return .InvalidLength
+    }
+    let minimum: u64 = mask_min_len(possible_mask)
+    let maximum: u64 = mask_max_len(possible_mask)
+    if mask_contains_len(local_mask, len) {
+        .IsPossibleLocalOnly
+    } else if len == minimum {
+        .IsPossible
+    } else if len < minimum {
+        .TooShort
+    } else if len > maximum {
+        .TooLong
+    } else if mask_contains_len(possible_mask, len) {
+        .IsPossible
+    } else {
+        .InvalidLength
+    }
+}
+
+priv fn is_valid_parts(code: u16, national: NationalNumber) -> bool {
+    let buf: [u8; 32] = [0u8; 32]
+    let len: u64 = national.write_digits(mut buf)
+    let slice: [u8] = buf[0u64..len]
+    let .Some(ti) = source_for_terr(code, slice) else {
+        return false
+    }
+    terr_number_type(ti, slice) != .Unknown
+}
+
+priv fn number_type_parts(code: u16, national: NationalNumber) -> Type {
+    let buf: [u8; 32] = [0u8; 32]
+    let len: u64 = national.write_digits(mut buf)
+    let slice: [u8] = buf[0u64..len]
+    let .Some(ti) = source_for_terr(code, slice) else {
+        return .Unknown
+    }
+    terr_number_type(ti, slice)
+}
+
+priv fn country_id_parts(code: u16, national: NationalNumber) -> Option<CountryId> {
+    let buf: [u8; 32] = [0u8; 32]
+    let len: u64 = national.write_digits(mut buf)
+    let slice: [u8] = buf[0u64..len]
+    let .Some(ti) = source_for_terr(code, slice) else {
+        return .None
+    }
+    if terr_is_non_geo(ti) {
+        return .None
+    }
+    CountryId.from_index(ti)
+}
+
+priv fn is_possible_reason_parts(code: u16, national: NationalNumber) -> Validation {
+    let buf: [u8; 32] = [0u8; 32]
+    let len: u64 = national.write_digits(mut buf)
+    let slice: [u8] = buf[0u64..len]
+    let ti_opt: Option<u16> = match source_for_terr(code, slice) {
+        .Some(t) => .Some(t),
+        .None => cc_main_terr(code),
+    }
+    let .Some(ti) = ti_opt else {
+        return .InvalidCountryCode
+    }
+    // Union of national possible lengths and local-only lengths across all descriptors of `ti`.
+    let possible_mask: u32 = 0u32
+    let local_mask: u32 = 0u32
+    let slot: u64 = SLOT_GENERAL
+    while slot <= SLOT_VOICEMAIL {
+        let didx: u16 = terr_desc_idx(ti, slot)
+        if didx != DESC_NONE {
+            let d: DescInfo = read_desc(didx)
+            possible_mask = possible_mask | d.possible_mask
+            local_mask = local_mask | d.local_mask
+        }
+        slot += 1u64
+    }
+    let local_only_mask: u32 = local_mask & (possible_mask ^ 0xFFFF_FFFFu32)
+    if possible_mask == 0u32 {
+        return if mask_contains_len(local_only_mask, len) { .IsPossibleLocalOnly } else { .InvalidLength }
+    }
+    let minimum: u64 = mask_min_len(possible_mask)
+    let maximum: u64 = mask_max_len(possible_mask)
+    if mask_contains_len(possible_mask, len) {
+        .IsPossible
+    } else if mask_contains_len(local_only_mask, len) {
+        .IsPossibleLocalOnly
+    } else if len < minimum {
+        .TooShort
+    } else if len > maximum {
+        .TooLong
+    } else {
+        .InvalidLength
+    }
+}
+
+/// Check if a parsed `PhoneNumber` is valid against Google libphonenumber metadata. Zero heap allocations.
+pub fn is_valid(number: PhoneNumber) -> bool {
+    is_valid_parts(number.code.value, number.national)
+}
+
+/// Check if a `PhoneNumberFixed` is valid. Zero heap allocations.
+pub fn is_valid_fixed(number: PhoneNumberFixed) -> bool {
+    is_valid_parts(number.code.value, number.national)
+}
+
+/// Check if a `PhoneNumber` has a possible length for its country. Zero heap allocations.
+pub fn is_possible(number: PhoneNumber) -> bool {
+    is_possible_reason_parts(number.code.value, number.national).is_possible()
+}
+
+/// Check if a `PhoneNumberFixed` has a possible length for its country. Zero heap allocations.
+pub fn is_possible_fixed(number: PhoneNumberFixed) -> bool {
+    is_possible_reason_parts(number.code.value, number.national).is_possible()
+}
+
+/// Detailed possible-number length validation result for `PhoneNumber`. Zero heap allocations.
+pub fn is_possible_with_reason(number: PhoneNumber) -> Validation {
+    is_possible_reason_parts(number.code.value, number.national)
+}
+
+/// Detailed possible-number length validation result for `PhoneNumberFixed`. Zero heap allocations.
+pub fn is_possible_fixed_with_reason(number: PhoneNumberFixed) -> Validation {
+    is_possible_reason_parts(number.code.value, number.national)
+}
+
+/// Determine the `Type` (e.g. `FixedLine`, `Mobile`, `TollFree`, ...) of a `PhoneNumber`. Zero heap allocations.
+pub fn number_type(number: PhoneNumber) -> Type {
+    number_type_parts(number.code.value, number.national)
+}
+
+/// Determine the `Type` of a `PhoneNumberFixed`. Zero heap allocations.
+pub fn number_type_fixed(number: PhoneNumberFixed) -> Type {
+    number_type_parts(number.code.value, number.national)
+}
+
+/// Resolve the specific CLDR `CountryId` of a `PhoneNumber` (returns `.None` for non-geo `001` codes like `+800`).
+pub fn country_id(number: PhoneNumber) -> Option<CountryId> {
+    country_id_parts(number.code.value, number.national)
+}
+
+/// Resolve the specific CLDR `CountryId` of a `PhoneNumberFixed`. Zero heap allocations.
+pub fn country_id_fixed(number: PhoneNumberFixed) -> Option<CountryId> {
+    country_id_parts(number.code.value, number.national)
+}
+
+pub fn PhoneNumber.is_valid(p: PhoneNumber) -> bool { is_valid(p) }
+pub fn PhoneNumber.is_possible(p: PhoneNumber) -> bool { is_possible(p) }
+pub fn PhoneNumber.is_possible_with_reason(p: PhoneNumber) -> Validation { is_possible_with_reason(p) }
+pub fn PhoneNumber.number_type(p: PhoneNumber) -> Type { number_type(p) }
+pub fn PhoneNumber.country_id(p: PhoneNumber) -> Option<CountryId> { country_id(p) }
+
+pub fn PhoneNumberFixed.is_valid(p: PhoneNumberFixed) -> bool { is_valid_fixed(p) }
+pub fn PhoneNumberFixed.is_possible(p: PhoneNumberFixed) -> bool { is_possible_fixed(p) }
+pub fn PhoneNumberFixed.is_possible_with_reason(p: PhoneNumberFixed) -> Validation { is_possible_fixed_with_reason(p) }
+pub fn PhoneNumberFixed.number_type(p: PhoneNumberFixed) -> Type { number_type_fixed(p) }
+pub fn PhoneNumberFixed.country_id(p: PhoneNumberFixed) -> Option<CountryId> { country_id_fixed(p) }

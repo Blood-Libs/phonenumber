@@ -1,0 +1,73 @@
+# phonenumber (Pure Blood)
+
+Pure **Blood `v0.0.26`** port of [`phonenumber 0.3.10+9.0.33`](https://github.com/whisperfish/rust-phonenumber) powered by Google `libphonenumber 9.0.33` metadata: international phone number parsing, validation, classification, and formatting (**E.164**, **International**, **National**, and **RFC 3966**).
+
+- **100% pure Blood:** `caps: []`, `0 unsafe`, `0 extern service`, `0` external dependencies (`std` only), freestanding `wasm32-unknown-unknown` compatible.
+- **Complete global metadata:** all **254 territories** (all 245 CLDR ISO-3166 alpha-2 countries + all 9 non-geographical `001` ITU-T calling codes: `+800`, `+808`, `+870`, `+878`, `+881`, `+882`, `+883`, `+888`, `+979`) precompiled into **108.5 KB** of read-only static `.rodata` tables with O(1) calling-code lookup and zero startup deserialization.
+- **Zero-allocation hot paths** (compiler-verified `@budget(max_heap_allocs: 0)`): `is_viable`, `parse_fixed`, `is_valid`, `is_possible`, `is_possible_with_reason`, `number_type`, `country_id`, `format_into`, `format_fixed_into`, and `CountryId` lookups.
+
+## Quick Example
+
+```blood
+namespace example
+
+pub fn demo() -> str fails { phonenumber.ParseError, phonenumber.FormatError } {
+    let br = phonenumber.parse(.Some(.BR), "(11) 98765-4321 ext. 101")?
+    assert br.is_valid()
+    assert br.number_type() == .Mobile
+    assert br.country_id() == .Some(.BR)
+    assert br.format(.E164)? == "+5511987654321"
+    assert br.format(.International)? == "+55 11 98765-4321 ext. 101"
+    assert br.format(.National)? == "(11) 98765-4321 ext. 101"
+    br.format(.Rfc3966)? // "tel:+55-11-98765-4321;ext=101"
+}
+```
+
+### Zero-Allocation Path (`@budget(max_heap_allocs: 0)`)
+
+```blood
+namespace example
+
+pub fn format_batch(input: str, mut out: std.bytes.Bytes) -> bool
+    fails { phonenumber.ParseError, phonenumber.FormatError }
+{
+    let num: phonenumber.PhoneNumberFixed = phonenumber.parse_fixed(.Some(.US), input)?
+    phonenumber.format_fixed_into(num, .International, mut out)?
+    num.is_valid()
+}
+```
+
+## API Overview
+
+| Module | Public API | Notes |
+|---|---|---|
+| `country.blood` | `CountryId` (245 ISO-3166 alpha-2 variants), `from_iso`, `from_iso_ignore_case`, `to_iso`, `to_index`, `from_index`, `country_code`, `main_country_for_code`, `is_valid_country_code` | O(log N) ISO lookup, O(1) calling-code lookup; 0 allocs |
+| `parser.blood` | `parse`, `parse_str`, `parse_fixed` | RFC 3966 `tel:` URIs (`;ext=`, `;phone-context=`, `;isub=`), vanity alpha-to-digit, Unicode/fullwidth decimal digits, IDD & national prefix stripping, carrier code transforms, strict 2..=17 digit NSN bounds |
+| `validator.blood` | `is_viable`, `is_valid`, `is_possible`, `is_possible_with_reason`, `number_type`, `country_id` (+ `*_fixed` variants) | Exact libphonenumber 9.0.33 descriptors across 11 number types; 0 allocs |
+| `formatter.blood` | `format`, `format_into`, `format_fixed`, `format_fixed_into`, `Mode` (`E164`, `International`, `National`, `Rfc3966`) | National prefix rules (`$NP`, `$FG`), domestic carrier rules (`$CC`), preferred extension prefixes, RFC 3966 separator collapsing |
+| `types.blood` | `PhoneNumber`, `PhoneNumberFixed`, `CountryCode`, `Source`, `NationalNumber`, `Type`, `Validation`, `ParseError`, `FormatError` | Preserves Italian leading zeros (`zeros: u8`) and exact source provenance |
+| `pattern.blood` | `Captures` + internal precompiled digit-regex bytecode VM | Leftmost-first greedy PCRE/Rust-`regex` semantics, fixed 32-frame stack, 0 allocs |
+
+## Parity & Coverage vs Upstream `phonenumber 0.3.10+9.0.33`
+
+| Capability | Coverage | Notes |
+|---|---|---|
+| Territory metadata (`PhoneNumberMetadata.xml` 9.0.33) | **254 / 254 (100%)** | All 245 CLDR countries + all 9 non-geo `001` calling codes |
+| Number parsing (E.164, National, IDD, RFC 3966, vanity, Unicode digits, extensions, carriers) | **Full parity** | Ports upstream parser rules, carrier transforms (`BR`, `AR`, `AU`, `CO`, `JP`, etc.), and GHSA-whhr-7f2w-qqj2 / GHSA-mjw4-jj88-v687 zero-panic regressions |
+| Validation & classification (`is_viable`, `is_valid`, `is_possible`, `number_type`) | **Full parity** | All 11 libphonenumber descriptor types; `is_valid` and `number_type` consistently preserve Italian leading zeros |
+| Formatting (`E164`, `International`, `National`, `Rfc3966`) | **Full parity** | All 759 national & international format rules and 19 templates |
+| Custom runtime XML database loading (`Database::load` / `Database::parse`) | Not included | Static precompiled tables only (keeps `caps: []` and zero XML/regex-compiler footprint) |
+| Offline geocoding / carrier-name text (`assets/geocoding`, `assets/carrier`) | Not included | Same as upstream Rust `phonenumber 0.3.10+9.0.33` |
+
+## Verification
+
+```sh
+blood check
+blood lint
+blood test --engine vm
+```
+
+## License & Attribution
+
+Licensed under the **Apache License, Version 2.0** (`LICENSE`).
+Ported from [`whisperfish/rust-phonenumber`](https://github.com/whisperfish/rust-phonenumber) `0.3.10+9.0.33` and Google [`libphonenumber`](https://github.com/google/libphonenumber) `9.0.33`. See [`NOTICE.md`](NOTICE.md) for full attribution.

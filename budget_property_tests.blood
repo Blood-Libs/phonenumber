@@ -1,0 +1,238 @@
+/// Zero-allocation `@budget(max_heap_allocs: 0)` proofs across every hot path
+/// (`is_viable`, `parse_fixed`, `is_valid`, `is_valid_fixed`, `is_possible`,
+/// `number_type`, `country_id`, `format_into`, `format_fixed_into`, `CountryId`)
+/// plus `std.Tape` round-trip property tests and zero-trap hostile UTF-8 fuzz tests.
+namespace phonenumber
+
+// ---------------------------------------------------------------------------
+// 1. `@budget(max_heap_allocs: 0)` Zero-Allocation Proofs
+// ---------------------------------------------------------------------------
+
+@budget(max_heap_allocs: 0)
+priv fn proof_zero_alloc_hot_paths(
+    s_us: str,
+    s_br: str,
+    s_gb: str,
+    s_it: str,
+    s_vanity: str,
+    s_rfc: str,
+    owned_br: PhoneNumber,
+    mut out: std.bytes.Bytes,
+) -> u64 fails { ParseError, FormatError } {
+    let acc: u64 = 0u64
+
+    // 1. Viability checks (0 heap allocs)
+    assert is_viable(s_us)
+    assert is_viable(s_vanity)
+    assert !is_viable("1110@gmail.com")
+    assert CountryId.from_iso("BR") == .Some(.BR)
+    assert CountryId.BR.country_code() == 55u16
+    assert CountryId.BR.to_iso().len() == 2u64
+
+    // 2. Zero-alloc parse_fixed -> validate -> classify -> format_fixed_into (all 4 modes)
+    let p_us: PhoneNumberFixed = parse_fixed(.Some(.US), s_us)?
+    assert p_us.is_valid()
+    assert p_us.is_possible()
+    assert p_us.number_type() == .FixedLineOrMobile
+    assert p_us.country_id() == .Some(.US)
+    format_fixed_into(p_us, .E164, mut out)?
+    acc += out.len()
+    format_fixed_into(p_us, .International, mut out)?
+    acc += out.len()
+    format_fixed_into(p_us, .National, mut out)?
+    acc += out.len()
+    format_fixed_into(p_us, .Rfc3966, mut out)?
+    acc += out.len()
+
+    // 3. Brazil with carrier + extension (still 0 heap allocs!)
+    let p_br: PhoneNumberFixed = parse_fixed(.Some(.BR), s_br)?
+    assert p_br.is_valid()
+    assert p_br.number_type() == .Mobile
+    assert p_br.has_extension()
+    format_fixed_into(p_br, .National, mut out)?
+    acc += out.len()
+    format_fixed_into(p_br, .Rfc3966, mut out)?
+    acc += out.len()
+
+    // 4. Great Britain & Italy (leading zero!)
+    let p_gb: PhoneNumberFixed = parse_fixed(.Some(.GB), s_gb)?
+    assert p_gb.is_valid() && p_gb.number_type() == .FixedLine
+    format_fixed_into(p_gb, .National, mut out)?
+    acc += out.len()
+
+    let p_it: PhoneNumberFixed = parse_fixed(.Some(.IT), s_it)?
+    assert p_it.is_valid() && p_it.italian_leading_zero() && p_it.number_type() == .FixedLine
+    format_fixed_into(p_it, .International, mut out)?
+    acc += out.len()
+
+    // 5. Vanity & RFC 3966 URI
+    let p_van: PhoneNumberFixed = parse_fixed(.Some(.US), s_vanity)?
+    assert p_van.is_valid() && p_van.number_type() == .TollFree
+    format_fixed_into(p_van, .E164, mut out)?
+    acc += out.len()
+
+    let p_rfc: PhoneNumberFixed = parse_fixed(.None, s_rfc)?
+    assert p_rfc.is_valid() && p_rfc.has_extension()
+    format_fixed_into(p_rfc, .Rfc3966, mut out)?
+    acc += out.len()
+
+    // 6. Owned PhoneNumber validation, classification & format_into (0 heap allocs!)
+    assert is_valid(owned_br)
+    assert is_possible(owned_br)
+    assert number_type(owned_br) == .Mobile
+    assert country_id(owned_br) == .Some(.BR)
+    format_into(owned_br, .E164, mut out)?
+    acc += out.len()
+    format_into(owned_br, .International, mut out)?
+    acc += out.len()
+    format_into(owned_br, .National, mut out)?
+    acc += out.len()
+    format_into(owned_br, .Rfc3966, mut out)?
+    acc += out.len()
+
+    acc
+}
+
+test "budget_zero_alloc_all_hot_paths" {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(128u64)
+    let owned_br: PhoneNumber = parse(.Some(.BR), "(11) 98765-4321 ext. 101")?
+    let r1: u64 = proof_zero_alloc_hot_paths(
+        "+1 (650) 253-0000",
+        "(11) 98765-4321 ext. 101",
+        "020 7031 3000",
+        "+39 02 3661 8300",
+        "1-800-FLOWERS",
+        "tel:+55-11-98765-4321;ext=404",
+        owned_br,
+        mut out,
+    )?
+    let r2: u64 = proof_zero_alloc_hot_paths(
+        "+1 (650) 253-0000",
+        "(11) 98765-4321 ext. 101",
+        "020 7031 3000",
+        "+39 02 3661 8300",
+        "1-800-FLOWERS",
+        "tel:+55-11-98765-4321;ext=404",
+        owned_br,
+        mut out,
+    )?
+    assert r1 == r2 && r1 > 100u64
+}
+
+// ---------------------------------------------------------------------------
+// 2. `std.Tape` Property & Round-Trip Tests
+// ---------------------------------------------------------------------------
+
+priv fn tape_valid_sample(mut t: std.Tape) -> (Option<CountryId>, str) {
+    match t.pick(20u64) {
+        0u64 => (.Some(.US), "+1 650 253 0000"),
+        1u64 => (.Some(.US), "+1 800 555 0199"),
+        2u64 => (.Some(.CA), "+1 613 782 7274"),
+        3u64 => (.Some(.BR), "+55 11 98765-4321"),
+        4u64 => (.Some(.BR), "+55 21 2555-1234"),
+        5u64 => (.Some(.GB), "+44 20 7031 3000"),
+        6u64 => (.Some(.GB), "+44 7912 345678"),
+        7u64 => (.Some(.DE), "+49 30 12345678"),
+        8u64 => (.Some(.FR), "+33 6 31 96 65 43"),
+        9u64 => (.Some(.IT), "+39 02 3661 8300"),
+        10u64 => (.Some(.ES), "+34 612 345 678"),
+        11u64 => (.Some(.PT), "+351 912 345 678"),
+        12u64 => (.Some(.JP), "+81 3 1234 5678"),
+        13u64 => (.Some(.AU), "+61 406 823 897"),
+        14u64 => (.Some(.NZ), "+64 21 387 835"),
+        15u64 => (.Some(.MX), "+52 55 1234 5678"),
+        16u64 => (.Some(.AR), "+54 9 11 5555 1234"),
+        17u64 => (.Some(.IN), "+91 98765 43210"),
+        18u64 => (.Some(.CN), "+86 138 0013 8000"),
+        _ => (.Some(.SG), "+65 9123 4567"),
+    }
+}
+
+test "property_e164_rfc3966_intl_roundtrip" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let base: (Option<CountryId>, str) = tape_valid_sample(mut t)
+    let orig: PhoneNumber = parse(base.0, base.1)?
+    assert orig.is_valid()
+
+    // Optionally attach a random 1..=5 digit extension
+    let has_ext: bool = t.pick(2u64) == 1u64
+    let with_ext: PhoneNumber = if has_ext {
+        let ext_val: u64 = 1u64 + t.pick(99999u64)
+        let eb: std.bytes.Bytes = std.bytes.Bytes.with_capacity(8u64)
+        eb.push_u64(ext_val)
+        let es: str = eb.into_str() ?? "1"
+        PhoneNumber {
+            code: orig.code,
+            national: orig.national,
+            extension: .Some(move es),
+            carrier: .None,
+        }
+    } else {
+        orig
+    }
+
+    // 1. E.164 round-trip preserves country_code, national_number, zeros, validity, type
+    let s_e164: str = with_ext.format(.E164)?
+    let rt_e164: PhoneNumber = parse(.None, s_e164)?
+    assert rt_e164.code.value == with_ext.code.value
+    assert rt_e164.national == with_ext.national
+    assert rt_e164.is_valid() == with_ext.is_valid()
+    assert rt_e164.number_type() == with_ext.number_type()
+
+    // 2. RFC 3966 round-trip preserves country_code, national_number, zeros, AND extension!
+    let s_rfc: str = with_ext.format(.Rfc3966)?
+    let rt_rfc: PhoneNumber = parse(.None, s_rfc)?
+    assert rt_rfc.code.value == with_ext.code.value
+    assert rt_rfc.national == with_ext.national
+    assert rt_rfc.extension == with_ext.extension
+    assert rt_rfc.format(.Rfc3966)? == s_rfc
+
+    // 3. International round-trip preserves country_code, national_number, zeros, AND extension!
+    let s_intl: str = with_ext.format(.International)?
+    let rt_intl: PhoneNumber = parse(.None, s_intl)?
+    assert rt_intl.code.value == with_ext.code.value
+    assert rt_intl.national == with_ext.national
+    assert rt_intl.extension == with_ext.extension
+    assert rt_intl.format(.International)? == s_intl
+}
+
+test "fuzz_hostile_utf8_zero_traps" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let tokens: [str; 24] = [
+        "+", "＋", "tel:", ";phone-context=", ";ext=", ";isub=", "ext.", "x", "#",
+        "-", " ", "(", ")", "/", "\\", "0", "1", "55", "999", "ABC",
+        "é", "０", "\u{1F4A9}", "\u{200F}",
+    ]
+    let cnt: u64 = t.pick(12u64)
+    let sb: std.bytes.Bytes = std.bytes.Bytes.with_capacity(96u64)
+    let i: u64 = 0u64
+    while i < cnt {
+        sb.push_str(tokens[t.pick(24u64)])
+        i += 1u64
+    }
+    let hostile: str = sb.into_str() ?? ""
+    let _ = is_viable(hostile)
+
+    let hint: Option<CountryId> = if t.pick(2u64) == 0u64 {
+        .None
+    } else {
+        CountryId.from_index(t.pick(245u64).to_u16())
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(128u64)
+    let parsed_ok: bool = false
+    match try parse_fixed(hint, hostile) {
+        .Ok(p) => {
+            parsed_ok = true
+            let _ = p.is_valid()
+            let _ = p.is_possible()
+            let _ = p.number_type()
+            let _ = p.country_id()
+            format_fixed_into(p, .E164, mut out)?
+            format_fixed_into(p, .International, mut out)?
+            format_fixed_into(p, .National, mut out)?
+            format_fixed_into(p, .Rfc3966, mut out)?
+        },
+        .Err(_) => (),
+    }
+    assert !parsed_ok || out.len() > 0u64
+}

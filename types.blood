@@ -1,0 +1,366 @@
+/// Core types for international phone number parsing, validation, classification,
+/// and formatting (E.164, International, National, RFC 3966).
+namespace phonenumber
+
+/// Minimum length of a National Significant Number (NSN), per ITU-T / libphonenumber.
+pub const MIN_LENGTH_FOR_NSN: u64 = 2u64
+
+/// Maximum length of a National Significant Number (NSN), per ITU-T / libphonenumber.
+pub const MAX_LENGTH_FOR_NSN: u64 = 17u64
+
+/// Maximum length of an ITU-T country calling code (1..=3 digits).
+pub const MAX_LENGTH_FOR_COUNTRY_CODE: u64 = 3u64
+
+/// Maximum stored extension length for stack-allocated `PhoneNumberFixed`.
+pub const MAX_EXTENSION_LEN: u64 = 40u64
+
+/// Maximum stored carrier length for stack-allocated `PhoneNumberFixed`.
+pub const MAX_CARRIER_LEN: u64 = 16u64
+
+/// Errors returned when parsing a phone number string.
+@derive(Copy, Eq, Show)
+pub enum ParseError {
+    /// Input does not contain a viable phone number (fewer than 2 digits or invalid characters).
+    NoNumber,
+    /// Country calling code does not correspond to any supported country or non-geographical entity.
+    InvalidCountryCode,
+    /// Input started with an international dialing prefix (IDD) but had too few digits after it.
+    TooShortAfterIdd,
+    /// National Significant Number after stripping country code is shorter than `MIN_LENGTH_FOR_NSN`.
+    TooShortNsn,
+    /// National Significant Number exceeds `MAX_LENGTH_FOR_NSN` (17 digits) or 56-bit value limit.
+    TooLong,
+    /// Numeric part of country code or national number could not be parsed as an integer.
+    MalformedInteger,
+}
+
+/// Errors returned when formatting a phone number.
+@derive(Copy, Eq, Show)
+pub enum FormatError {
+    /// The phone number's country calling code is unknown in the metadata database.
+    InvalidCountryCode,
+}
+
+/// How the country calling code was derived during parsing.
+@derive(Copy, Eq, Show)
+pub enum Source {
+    /// Derived from a leading `+` (or fullwidth `＋`) or RFC 3966 `phone-context=+...`.
+    Plus,
+    /// Derived from an international dialing prefix (IDD), e.g. `011` from US or `00` from EU.
+    Idd,
+    /// Derived from a leading country calling code without `+` when default country was given.
+    Number,
+    /// Derived from the default country hint supplied by the caller.
+    Default,
+}
+
+/// The country calling code and how it was determined.
+@derive(Copy, Eq, Show)
+pub struct CountryCode {
+    pub value: u16,
+    pub source: Source,
+}
+
+pub fn CountryCode.new(value: u16, source: Source) -> CountryCode {
+    CountryCode { value: value, source: source }
+}
+
+pub fn CountryCode.value(c: CountryCode) -> u16 {
+    c.value
+}
+
+pub fn CountryCode.source(c: CountryCode) -> Source {
+    c.source
+}
+
+/// The National Significant Number (NSN) part of a phone number.
+///
+/// Leading zeros (such as Italian fixed-line numbers like `+39 02 3661 8300`) are
+/// tracked separately in `zeros` so the numeric value remains exact.
+@derive(Copy, Eq, Show)
+pub struct NationalNumber {
+    pub value: u64,
+    pub zeros: u8,
+}
+
+/// Upper bound (`1 << 56`) matching upstream `phonenumber::NationalNumber::new`.
+priv const MAX_NATIONAL_VALUE: u64 = 72_057_594_037_927_936u64
+
+pub fn NationalNumber.new(value: u64, zeros: u8) -> NationalNumber fails { ParseError } {
+    if value >= MAX_NATIONAL_VALUE {
+        fail .TooLong
+    }
+    NationalNumber { value: value, zeros: zeros }
+}
+
+pub fn NationalNumber.value(n: NationalNumber) -> u64 {
+    n.value
+}
+
+pub fn NationalNumber.zeros(n: NationalNumber) -> u8 {
+    n.zeros
+}
+
+pub fn NationalNumber.italian_leading_zero(n: NationalNumber) -> bool {
+    n.zeros > 0u8
+}
+
+/// Parse an ASCII-digit NSN slice (e.g. `"0236618300"`) into a `NationalNumber`.
+pub fn NationalNumber.from_digits(digits: [u8]) -> NationalNumber fails { ParseError } {
+    let n: u64 = digits.len()
+    if n == 0u64 {
+        fail .MalformedInteger
+    }
+    let zeros: u64 = 0u64
+    while zeros < n && digits[zeros] == 48u8 {
+        zeros += 1u64
+    }
+    // Note: if all digits are '0' (e.g. "00"), upstream `s[zeros..].parse::<u64>()` fails
+    // because the slice after leading zeros is empty! Wait: check `s[zeros..]`!
+    if zeros == n {
+        fail .MalformedInteger
+    }
+    let val: u64 = 0u64
+    let i: u64 = zeros
+    while i < n {
+        let b: u8 = digits[i]
+        if b < 48u8 || b > 57u8 {
+            fail .MalformedInteger
+        }
+        let d: u64 = (b - 48u8).to_u64()
+        // Guard overflow before multiplying by 10
+        if val > 1_844_674_407_370_955_161u64 {
+            fail .TooLong
+        }
+        val = val * 10u64 + d
+        if val >= MAX_NATIONAL_VALUE {
+            fail .TooLong
+        }
+        i += 1u64
+    }
+    if zeros > 255u64 {
+        fail .TooLong
+    }
+    NationalNumber { value: val, zeros: zeros.to_u8() }
+}
+
+/// Write the decimal digits of `NationalNumber` (including any leading zeros) into a stack buffer.
+/// Returns the number of ASCII digit bytes written (at most 24). Zero heap allocations.
+pub fn NationalNumber.write_digits(n: NationalNumber, mut buf: [u8; 32]) -> u64 {
+    let pos: u64 = 0u64
+    let z: u64 = n.zeros.to_u64()
+    let z_cap: u64 = if z > 17u64 { 17u64 } else { z }
+    while pos < z_cap {
+        buf[pos] = 48u8
+        pos += 1u64
+    }
+    if n.value == 0u64 {
+        if pos < 32u64 {
+            buf[pos] = 48u8
+            pos += 1u64
+        }
+        return pos
+    }
+    let tmp: [u8; 24] = [0u8; 24]
+    let len: u64 = 0u64
+    let v: u64 = n.value
+    while v > 0u64 {
+        tmp[len] = (48u64 + (v % 10u64)).to_u8()
+        v = v / 10u64
+        len += 1u64
+    }
+    let k: u64 = len
+    while k > 0u64 {
+        k -= 1u64
+        if pos < 32u64 {
+            buf[pos] = tmp[k]
+            pos += 1u64
+        }
+    }
+    pos
+}
+
+/// Write only the non-zero-stripped numeric value digits (matching `national.value().to_string()`).
+pub fn NationalNumber.write_value_digits(n: NationalNumber, mut buf: [u8; 32]) -> u64 {
+    if n.value == 0u64 {
+        buf[0u64] = 48u8
+        return 1u64
+    }
+    let tmp: [u8; 24] = [0u8; 24]
+    let len: u64 = 0u64
+    let v: u64 = n.value
+    while v > 0u64 {
+        tmp[len] = (48u64 + (v % 10u64)).to_u8()
+        v = v / 10u64
+        len += 1u64
+    }
+    let pos: u64 = 0u64
+    let k: u64 = len
+    while k > 0u64 {
+        k -= 1u64
+        buf[pos] = tmp[k]
+        pos += 1u64
+    }
+    pos
+}
+
+/// Phone number classification type.
+@derive(Copy, Eq, Show)
+pub enum Type {
+    FixedLine,
+    Mobile,
+    FixedLineOrMobile,
+    TollFree,
+    PremiumRate,
+    SharedCost,
+    PersonalNumber,
+    Voip,
+    Pager,
+    Uan,
+    Emergency,
+    Voicemail,
+    ShortCode,
+    StandardRate,
+    Carrier,
+    NoInternational,
+    Unknown,
+}
+
+/// Possible-number length validation outcome.
+@derive(Copy, Eq, Show)
+pub enum Validation {
+    IsPossible,
+    IsPossibleLocalOnly,
+    InvalidCountryCode,
+    TooShort,
+    InvalidLength,
+    TooLong,
+}
+
+pub fn Validation.is_possible(v: Validation) -> bool {
+    v is .IsPossible | .IsPossibleLocalOnly
+}
+
+pub fn Validation.is_invalid(v: Validation) -> bool {
+    v is .InvalidCountryCode | .TooShort | .InvalidLength | .TooLong
+}
+
+pub fn Validation.is_invalid_length(v: Validation) -> bool {
+    v is .TooShort | .InvalidLength | .TooLong
+}
+
+/// Formatting mode for `format` and `format_into`.
+@derive(Copy, Eq, Show)
+pub enum Mode {
+    /// E.164 format: `+5511987654321` (no spaces, no punctuation, no extension).
+    E164,
+    /// International format: `+55 11 98765-4321`.
+    International,
+    /// National format: `(11) 98765-4321`.
+    National,
+    /// RFC 3966 `tel:` URI format: `tel:+55-11-98765-4321;ext=101`.
+    Rfc3966,
+}
+
+/// A parsed international phone number (owned representation).
+@derive(Eq, Show)
+pub struct PhoneNumber {
+    pub code: CountryCode,
+    pub national: NationalNumber,
+    pub extension: Option<str>,
+    pub carrier: Option<str>,
+}
+
+pub fn PhoneNumber.country_code(p: PhoneNumber) -> u16 {
+    p.code.value
+}
+
+pub fn PhoneNumber.source(p: PhoneNumber) -> Source {
+    p.code.source
+}
+
+pub fn PhoneNumber.national_number(p: PhoneNumber) -> u64 {
+    p.national.value
+}
+
+pub fn PhoneNumber.italian_leading_zero(p: PhoneNumber) -> bool {
+    p.national.zeros > 0u8
+}
+
+pub fn PhoneNumber.number_of_leading_zeros(p: PhoneNumber) -> u8 {
+    p.national.zeros
+}
+
+pub fn PhoneNumber.extension_view(p: PhoneNumber) -> Option<view str> {
+    match p.extension {
+        .Some(e) => .Some(e[0u64..e.len()]),
+        .None => .None,
+    }
+}
+
+pub fn PhoneNumber.carrier_view(p: PhoneNumber) -> Option<view str> {
+    match p.carrier {
+        .Some(c) => .Some(c[0u64..c.len()]),
+        .None => .None,
+    }
+}
+
+/// Fixed stack-allocated parsed phone number — strictly zero heap allocations,
+/// even when extension and carrier codes are present (`@budget(max_heap_allocs: 0)`).
+@derive(Eq, Show)
+pub struct PhoneNumberFixed {
+    pub code: CountryCode,
+    pub national: NationalNumber,
+    pub ext_len: u8,
+    pub ext_buf: [u8; 40],
+    pub carrier_len: u8,
+    pub carrier_buf: [u8; 16],
+}
+
+pub fn PhoneNumberFixed.country_code(p: PhoneNumberFixed) -> u16 {
+    p.code.value
+}
+
+pub fn PhoneNumberFixed.national_number(p: PhoneNumberFixed) -> u64 {
+    p.national.value
+}
+
+pub fn PhoneNumberFixed.italian_leading_zero(p: PhoneNumberFixed) -> bool {
+    p.national.zeros > 0u8
+}
+
+pub fn PhoneNumberFixed.number_of_leading_zeros(p: PhoneNumberFixed) -> u8 {
+    p.national.zeros
+}
+
+pub fn PhoneNumberFixed.has_extension(p: PhoneNumberFixed) -> bool {
+    p.ext_len > 0u8
+}
+
+pub fn PhoneNumberFixed.has_carrier(p: PhoneNumberFixed) -> bool {
+    p.carrier_len > 0u8
+}
+
+/// Convert a zero-alloc `PhoneNumberFixed` into an owned `PhoneNumber`.
+pub fn PhoneNumberFixed.to_phone_number(p: PhoneNumberFixed) -> PhoneNumber {
+    let ext: Option<str> = if p.ext_len > 0u8 {
+        let len: u64 = p.ext_len.to_u64()
+        let s: str = std.text.from_utf8_slice(p.ext_buf[0u64..len]) ?? ""
+        .Some(move s)
+    } else {
+        .None
+    }
+    let car: Option<str> = if p.carrier_len > 0u8 {
+        let len: u64 = p.carrier_len.to_u64()
+        let s: str = std.text.from_utf8_slice(p.carrier_buf[0u64..len]) ?? ""
+        .Some(move s)
+    } else {
+        .None
+    }
+    PhoneNumber {
+        code: p.code,
+        national: p.national,
+        extension: move ext,
+        carrier: move car,
+    }
+}

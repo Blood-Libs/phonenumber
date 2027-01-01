@@ -1,8 +1,18 @@
 # phonenumber (Pure Blood)
 
-<!-- blood-libs:install:start -->
-> **Install (Blood `v0.0.26`):** `blood pkg add github:Blood-Libs/phonenumber@v0.1.0` · Pure Blood (`caps: []`, `0 unsafe`, native + freestanding `wasm32-unknown-unknown`).
-<!-- blood-libs:install:end -->
+<!-- blood-libs:header:start -->
+<p align="left">[![CI](https://github.com/Blood-Libs/phonenumber/actions/workflows/ci.yml/badge.svg)](https://github.com/Blood-Libs/phonenumber/actions/workflows/ci.yml) ![Blood v0.0.26](https://raw.githubusercontent.com/Blood-Libs/.github/main/assets/badges/blood-v0026.svg) ![caps: []](https://raw.githubusercontent.com/Blood-Libs/.github/main/assets/badges/caps-empty.svg) ![0 unsafe](https://raw.githubusercontent.com/Blood-Libs/.github/main/assets/badges/unsafe-zero.svg) ![wasm32 0 imports](https://raw.githubusercontent.com/Blood-Libs/.github/main/assets/badges/wasm-freestanding.svg) ![Apache-2.0](https://raw.githubusercontent.com/Blood-Libs/.github/main/assets/badges/license-apache2.svg)</p>
+
+> **Install (`Blood v0.0.26`):** `blood pkg add github:Blood-Libs/phonenumber@v0.1.0`
+> **Catalog:** [Blood-Libs Catalog](https://github.com/Blood-Libs/.github/blob/main/CATALOG.md) · **All 340 benchmarks:** [Blood-Libs/benchmarks](https://github.com/Blood-Libs/benchmarks) · **Category:** Text, Unicode & Templates
+
+| Target | Blood `v0.0.26` | Rust `1.101` | Delta |
+|---|---:|---:|---|
+| Native x86_64 | 0.541 ms | 933.717 ms | **Blood 1725.59× faster** |
+| WASM32 `Oz` gz | 71.8 KiB | 500.3 KiB | -86% |
+| Native ELF / RSS | 302.8 KiB / 1704 KiB | 2943.2 KiB / 23572 KiB | -90% ELF |
+| LLVM Tests | 17/17 passed (1.20s) | N/A | `0 failed` |
+<!-- blood-libs:header:end -->
 
 Pure **Blood `v0.0.26`** port of [`phonenumber 0.3.10+9.0.33`](https://github.com/whisperfish/rust-phonenumber) powered by Google `libphonenumber 9.0.33` metadata: international phone number parsing, validation, classification, and formatting (**E.164**, **International**, **National**, and **RFC 3966**).
 

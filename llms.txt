@@ -1,0 +1,30 @@
+# phonenumber (Blood-Libs)
+
+> Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Google libphonenumber 9.0.33 parser, validator, classifier & E.164/RFC 3966 formatter: all 254 territories in static .rodata bytecode VM, @budget(max_heap_allocs: 0) & phonenumber 0.3.10+9.0.33 parity
+
+- Version: v0.1.0
+- Package name: phonenumber
+- Install: `blood pkg add github:Blood-Libs/phonenumber@v0.1.0`
+- License: Apache-2.0
+- Purity: caps: [], 0 unsafe, freestanding wasm32-unknown-unknown
+- Category: Web, HTTP & Email
+- Repository: https://github.com/Blood-Libs/phonenumber
+- Docs: https://blood-libs.github.io/phonenumber/
+- Benchmarks: https://blood-libs.github.io/benchmarks/
+
+## Benchmark Summary (vs Rust 1.101, Ryzen 9 9950X3D)
+- Native x86_64: Blood 0.541 ms vs Rust 933.72 ms (1725.59x Rust/Blood)
+- WASM32: Blood 1.043 ms vs Rust 1221.18 ms
+- Native ELF: Blood 302.8 KiB vs Rust 2943.2 KiB (-90%)
+- Peak RSS: Blood 1704 KiB vs Rust 23572 KiB (-93%)
+
+## Modules (9 source files, 4156 LOC, 20 pub fn)
+- `country.blood` (605 LOC, 0 pub fn, 3 pub types)
+- `formatter.blood` (365 LOC, 4 pub fn, 0 pub types)
+- `meta_data.blood` (91 LOC, 0 pub fn, 0 pub types)
+- `metadata.blood` (278 LOC, 2 pub fn, 0 pub types)
+- `parser.blood` (370 LOC, 3 pub fn, 0 pub types)
+- `parser_extract.blood` (540 LOC, 0 pub fn, 0 pub types)
+- `pattern.blood` (338 LOC, 0 pub fn, 1 pub types)
+- `types.blood` (366 LOC, 0 pub fn, 15 pub types)
+- `validator.blood` (464 LOC, 11 pub fn, 0 pub types)

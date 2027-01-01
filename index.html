@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>phonenumber | Blood-Libs Pure Blood Library</title>
+  <meta name="description" content="phonenumber (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Google libphonenumber 9.0.33 parser, validator, classifier &amp; E.164/RFC 3966">
+  <link rel="canonical" href="https://blood-libs.github.io/phonenumber/">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Blood-Libs">
+  <meta property="og:title" content="phonenumber | Blood-Libs Pure Blood Library">
+  <meta property="og:description" content="phonenumber (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Google libphonenumber 9.0.33 parser, validator, classifier &amp; E.164/RFC 3966">
+  <meta property="og:url" content="https://blood-libs.github.io/phonenumber/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="phonenumber | Blood-Libs Pure Blood Library">
+  <meta name="twitter:description" content="phonenumber (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Google libphonenumber 9.0.33 parser, validator, classifier &amp; E.164/RFC 3966">
+  <script>(function(){try{var t=localStorage.getItem("blood-libs-theme");if(!t){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+  <link rel="stylesheet" href="./style.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "phonenumber", "description": "Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Google libphonenumber 9.0.33 parser, validator, classifier & E.164/RFC 3966 formatter: all 254 territories in static .rodata bytecode VM, @budget(max_heap_allocs: 0) & phonenumber 0.3.10+9.0.33 parity", "version": "v0.1.0", "programmingLanguage": "Blood", "codeRepository": "https://github.com/Blood-Libs/phonenumber", "url": "https://blood-libs.github.io/phonenumber/", "license": "https://opensource.org/licenses/Apache-2.0", "keywords": ["blood", "blood-lang", "e164", "libphonenumber", "phonenumber", "rfc3966", "telecom", "wasm32", "zero-alloc"], "dateModified": "2026-12-31"}</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div id="live-status" class="sr-only" aria-live="polite"></div>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-group">
+        <a class="brand" href="../"><svg class="brand-mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#161513"/><path d="M16 5.5 L24.5 17.5 A8.8 8.8 0 1 1 7.5 17.5 Z" fill="#9E1B24"/><path d="M16 5.5 L24.5 17.5 A8.8 8.8 0 0 1 16 26.3 Z" fill="#C9333E"/><path d="M16 11 L20 17.2 A4.2 4.2 0 0 1 16 21.8 Z" fill="#F7F6F3" fill-opacity="0.22"/></svg><span>Blood-Libs</span></a>
+        <span class="crumb-sep" aria-hidden="true">/</span><span class="crumb-current">phonenumber</span>
+      </div>
+      <nav class="site-nav" id="site-nav" aria-label="Primary">
+        <a href="#install">Install</a><a href="#benchmarks">Benchmarks</a><a href="#documentation">Docs</a><a href="#api">API</a><a href="#changelog">Changelog</a><a href="https://github.com/Blood-Libs/phonenumber" rel="noopener">GitHub</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch to dark theme">
+          <span class="theme-label">Dark</span>
+        </button>
+        <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation menu">
+          Menu
+        </button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    
+    <section class="masthead">
+      <div class="container">
+        <h1>phonenumber</h1>
+        <p class="masthead-sub">Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Google libphonenumber 9.0.33 parser, validator, classifier &amp; E.164/RFC 3966 formatter: all 254 territories in static .rodata bytecode VM, @budget(max_heap_allocs: 0) &amp; phonenumber 0.3.10+9.0.33 parity</p>
+        <div class="meta-line"><span>Version <strong class="mono">v0.1.0</strong></span><span>License <strong>Apache-2.0</strong></span><span>Purity <strong class="mono">caps: []</strong>, 0 unsafe</span><span>Target <strong class="mono">wasm32-unknown-unknown</strong></span><span>Tests <strong class="tnum">17/17 native passed</strong> (1.20s)</span><span>Upstream <strong>phonenumber 0.3.10+9.0.33</strong></span></div>
+        <div class="cta-row">
+          <a class="btn-primary" href="https://github.com/Blood-Libs/phonenumber" rel="noopener">View source on GitHub</a>
+          <a class="btn-quiet" href="https://github.com/Blood-Libs/phonenumber/releases/tag/v0.1.0" rel="noopener">Release v0.1.0</a>
+          <a class="btn-quiet" href="../benchmarks/">All benchmarks</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="container">
+      <section class="section" id="install">
+        <h2>Install</h2>
+        <p class="section-lead">Requires Blood <span class="mono">v0.0.26</span>. Core library declares <span class="mono">caps: []</span> and uses zero <span class="mono">unsafe</span> blocks.</p>
+        <div class="install-grid">
+          <div class="copy-block">
+            <div class="copy-head">
+              <span class="mono">CLI (blood pkg add)</span>
+              <button type="button" class="copy-btn" data-copy="install-cmd" aria-label="Copy install command">Copy</button>
+            </div>
+            <pre><code id="install-cmd"><span class="tok-kw">blood</span> <span class="tok-kw">pkg</span> <span class="tok-kw">add</span> github:Blood-Libs/phonenumber@v0.1.0</code></pre>
+          </div>
+          <div class="copy-block">
+            <div class="copy-head">
+              <span class="mono">package.blood</span>
+              <button type="button" class="copy-btn" data-copy="pkg-blood-snip" aria-label="Copy package.blood snippet">Copy</button>
+            </div>
+            <pre><code id="pkg-blood-snip"><span class="tok-kw">Package</span> {
+    name: <span class="tok-str">&quot;my_app&quot;</span>
+    src: <span class="tok-str">&quot;.&quot;</span>
+    deps: [<span class="tok-kw">Dep</span> { name: <span class="tok-str">&quot;phonenumber&quot;</span>, caps: [] }]
+    caps: []
+}</code></pre>
+          </div>
+        </div>
+      </section>
+
+      
+        <section class="section" id="benchmarks">
+          <h2>Benchmarks vs Rust 1.101</h2>
+          <p class="section-lead">Measured on AMD Ryzen 9 9950X3D (Ubuntu 24.04, Blood v0.0.26, rustc 1.101.0) with deterministic fixtures and exact FNV-1a parity checksums. Full suite in <a href="../benchmarks/">Blood-Libs Benchmarks</a>.</p>
+          <div class="bench-grid">
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native x86_64 latency</span>
+                <span class="bench-verdict is-blood">Blood 1725.59x faster</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:2.0%"></div></div><span class="bar-val">0.541 ms</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">933.72 ms</span></div>
+              <p class="bench-note">1 iters per sample, 15 ABBA rounds, lower is faster.</p>
+            </div>
+            
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">WASM32 freestanding (Node v22 V8)</span>
+                <span class="bench-verdict is-blood">Blood 1170.27x faster</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:2.0%"></div></div><span class="bar-val">1.043 ms</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">1221.18 ms</span></div>
+              <p class="bench-note">1 iters per sample, 0 host imports, lower is faster.</p>
+            </div>
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native ELF binary size</span>
+                <span class="bench-verdict is-blood">-90% vs Rust</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:10.3%"></div></div><span class="bar-val">302.8 KiB</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">2943.2 KiB</span></div>
+              <p class="bench-note">WASM Oz gzip: <strong>71.8 KiB</strong> vs Rust 500.3 KiB (-86%)</p>
+            </div>
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native peak RSS</span>
+                <span class="bench-verdict is-blood">-93% vs Rust</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:7.2%"></div></div><span class="bar-val">1704 KiB</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">23572 KiB</span></div>
+              <p class="bench-note">Measured with default overflow traps enabled in Blood.</p>
+            </div>
+          </div>
+          
+          <div class="verify-box">
+            <div><span class="verify-label">Fixture size</span><span class="verify-val">19280 bytes</span></div>
+            <div><span class="verify-label">FNV-1a parity checksum</span><span class="verify-val">10806112247199027974</span></div>
+            <div><span class="verify-label">5x liveness scaling</span><span class="verify-val">Blood 4.98x / Rust 5.01x</span></div>
+            <div style="grid-column: 1 / -1;"><span class="verify-label">Fixture SHA-256</span><span class="verify-val">0863268bd08944bc4cdc78d7bbb3c8518c88fd66cb12b2de20307b8d02eaa9a8</span></div>
+          </div>
+          <div class="caveat-box"><strong>Methodology note</strong><p><strong>Blood is 1725.59× faster natively</strong> (<code>0.541 ms</code> vs <code>933.717 ms</code>) and <strong>Blood is 1170.27× faster in WASM32</strong> (-86% <code>Oz</code> gz), with <code>0 unsafe</code>, <code>caps: []</code>, -90% native ELF, and -93% Peak RSS.</p></div>
+        </section>
+
+      <section class="section" id="documentation">
+        <h2>Documentation</h2>
+        <div class="prose"><p>Pure <strong>Blood <code>v0.0.26</code></strong> port of <a href="https://github.com/whisperfish/rust-phonenumber" rel="noopener"><code>phonenumber 0.3.10+9.0.33</code></a> powered by Google <code>libphonenumber 9.0.33</code> metadata: international phone number parsing, validation, classification, and formatting (<strong>E.164</strong>, <strong>International</strong>, <strong>National</strong>, and <strong>RFC 3966</strong>).</p>
+<ul><li><strong>100% pure Blood:</strong> <code>caps: []</code>, <code>0 unsafe</code>, <code>0 extern service</code>, <code>0</code> external dependencies (<code>std</code> only), freestanding <code>wasm32-unknown-unknown</code> compatible.</li><li><strong>Complete global metadata:</strong> all <strong>254 territories</strong> (all 245 CLDR ISO-3166 alpha-2 countries + all 9 non-geographical <code>001</code> ITU-T calling codes: <code>+800</code>, <code>+808</code>, <code>+870</code>, <code>+878</code>, <code>+881</code>, <code>+882</code>, <code>+883</code>, <code>+888</code>, <code>+979</code>) precompiled into <strong>108.5 KB</strong> of read-only static <code>.rodata</code> tables with O(1) calling-code lookup and zero startup deserialization.</li><li><strong>Zero-allocation hot paths</strong> (compiler-verified <code>@budget(max_heap_allocs: 0)</code>): <code>is_viable</code>, <code>parse_fixed</code>, <code>is_valid</code>, <code>is_possible</code>, <code>is_possible_with_reason</code>, <code>number_type</code>, <code>country_id</code>, <code>format_into</code>, <code>format_fixed_into</code>, and <code>CountryId</code> lookups.</li></ul>
+<h2 id="doc-quick-example">Quick Example<a class="heading-anchor" href="#doc-quick-example" aria-label="Link to section">#</a></h2>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-1" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-1">namespace example
+
+<span class="tok-kw">pub</span> <span class="tok-kw">fn</span> demo() -&gt; <span class="tok-type">str</span> <span class="tok-kw">fails</span> { phonenumber.ParseError, phonenumber.FormatError } {
+    <span class="tok-kw">let</span> br = phonenumber.parse(.Some(.BR), <span class="tok-str">&quot;(11) 98765-4321 ext. 101&quot;</span>)?
+    <span class="tok-kw">assert</span> br.is_valid()
+    <span class="tok-kw">assert</span> br.number_type() == .Mobile
+    <span class="tok-kw">assert</span> br.country_id() == .Some(.BR)
+    <span class="tok-kw">assert</span> br.format(.E164)? == <span class="tok-str">&quot;+5511987654321&quot;</span>
+    <span class="tok-kw">assert</span> br.format(.International)? == <span class="tok-str">&quot;+55 11 98765-4321 ext. 101&quot;</span>
+    <span class="tok-kw">assert</span> br.format(.National)? == <span class="tok-str">&quot;(11) 98765-4321 ext. 101&quot;</span>
+    br.format(.Rfc3966)? <span class="tok-com">// &quot;tel:+55-11-98765-4321;ext=101&quot;</span>
+}</code></pre></div>
+<h3 id="doc-zero-allocation-path-budgetmax-heap-allocs-0">Zero-Allocation Path (<code>@budget(max_heap_allocs: 0)</code>)<a class="heading-anchor" href="#doc-zero-allocation-path-budgetmax-heap-allocs-0" aria-label="Link to section">#</a></h3>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-2" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-2">namespace example
+
+<span class="tok-kw">pub</span> <span class="tok-kw">fn</span> format_batch(input: <span class="tok-type">str</span>, <span class="tok-kw">mut</span> out: std.bytes.<span class="tok-type">Bytes</span>) -&gt; <span class="tok-type">bool</span>
+    <span class="tok-kw">fails</span> { phonenumber.ParseError, phonenumber.FormatError }
+{
+    <span class="tok-kw">let</span> num: phonenumber.PhoneNumberFixed = phonenumber.parse_fixed(.Some(.US), input)?
+    phonenumber.format_fixed_into(num, .International, <span class="tok-kw">mut</span> out)?
+    num.is_valid()
+}</code></pre></div>
+<h2 id="doc-api-overview">API Overview<a class="heading-anchor" href="#doc-api-overview" aria-label="Link to section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Module</th><th>Public API</th><th>Notes</th></tr></thead><tbody><tr><td><code>country.blood</code></td><td><code>CountryId</code> (245 ISO-3166 alpha-2 variants), <code>from_iso</code>, <code>from_iso_ignore_case</code>, <code>to_iso</code>, <code>to_index</code>, <code>from_index</code>, <code>country_code</code>, <code>main_country_for_code</code>, <code>is_valid_country_code</code></td><td>O(log N) ISO lookup, O(1) calling-code lookup; 0 allocs</td></tr><tr><td><code>parser.blood</code></td><td><code>parse</code>, <code>parse_str</code>, <code>parse_fixed</code></td><td>RFC 3966 <code>tel:</code> URIs (<code>;ext=</code>, <code>;phone-context=</code>, <code>;isub=</code>), vanity alpha-to-digit, Unicode/fullwidth decimal digits, IDD &amp; national prefix stripping, carrier code transforms, strict 2..=17 digit NSN bounds</td></tr><tr><td><code>validator.blood</code></td><td><code>is_viable</code>, <code>is_valid</code>, <code>is_possible</code>, <code>is_possible_with_reason</code>, <code>number_type</code>, <code>country_id</code> (+ <code>*_fixed</code> variants)</td><td>Exact libphonenumber 9.0.33 descriptors across 11 number types; 0 allocs</td></tr><tr><td><code>formatter.blood</code></td><td><code>format</code>, <code>format_into</code>, <code>format_fixed</code>, <code>format_fixed_into</code>, <code>Mode</code> (<code>E164</code>, <code>International</code>, <code>National</code>, <code>Rfc3966</code>)</td><td>National prefix rules (<code>$NP</code>, <code>$FG</code>), domestic carrier rules (<code>$CC</code>), preferred extension prefixes, RFC 3966 separator collapsing</td></tr><tr><td><code>types.blood</code></td><td><code>PhoneNumber</code>, <code>PhoneNumberFixed</code>, <code>CountryCode</code>, <code>Source</code>, <code>NationalNumber</code>, <code>Type</code>, <code>Validation</code>, <code>ParseError</code>, <code>FormatError</code></td><td>Preserves Italian leading zeros (<code>zeros: u8</code>) and exact source provenance</td></tr><tr><td><code>pattern.blood</code></td><td><code>Captures</code> + internal precompiled digit-regex bytecode VM</td><td>Leftmost-first greedy PCRE/Rust-<code>regex</code> semantics, fixed 32-frame stack, 0 allocs</td></tr></tbody></table></div>
+<h2 id="doc-parity-coverage-vs-upstream-phonenumber-03109033">Parity &amp; Coverage vs Upstream <code>phonenumber 0.3.10+9.0.33</code><a class="heading-anchor" href="#doc-parity-coverage-vs-upstream-phonenumber-03109033" aria-label="Link to section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Capability</th><th>Coverage</th><th>Notes</th></tr></thead><tbody><tr><td>Territory metadata (<code>PhoneNumberMetadata.xml</code> 9.0.33)</td><td><strong>254 / 254 (100%)</strong></td><td>All 245 CLDR countries + all 9 non-geo <code>001</code> calling codes</td></tr><tr><td>Number parsing (E.164, National, IDD, RFC 3966, vanity, Unicode digits, extensions, carriers)</td><td><strong>Full parity</strong></td><td>Ports upstream parser rules, carrier transforms (<code>BR</code>, <code>AR</code>, <code>AU</code>, <code>CO</code>, <code>JP</code>, etc.), and GHSA-whhr-7f2w-qqj2 / GHSA-mjw4-jj88-v687 zero-panic regressions</td></tr><tr><td>Validation &amp; classification (<code>is_viable</code>, <code>is_valid</code>, <code>is_possible</code>, <code>number_type</code>)</td><td><strong>Full parity</strong></td><td>All 11 libphonenumber descriptor types; <code>is_valid</code> and <code>number_type</code> consistently preserve Italian leading zeros</td></tr><tr><td>Formatting (<code>E164</code>, <code>International</code>, <code>National</code>, <code>Rfc3966</code>)</td><td><strong>Full parity</strong></td><td>All 759 national &amp; international format rules and 19 templates</td></tr><tr><td>Custom runtime XML database loading (<code>Database::load</code> / <code>Database::parse</code>)</td><td>Not included</td><td>Static precompiled tables only (keeps <code>caps: []</code> and zero XML/regex-compiler footprint)</td></tr><tr><td>Offline geocoding / carrier-name text (<code>assets/geocoding</code>, <code>assets/carrier</code>)</td><td>Not included</td><td>Same as upstream Rust <code>phonenumber 0.3.10+9.0.33</code></td></tr></tbody></table></div>
+<h2 id="doc-verification">Verification<a class="heading-anchor" href="#doc-verification" aria-label="Link to section">#</a></h2>
+<div class="copy-block"><div class="copy-head"><span class="mono">sh</span><button type="button" class="copy-btn" data-copy="doc-code-3" aria-label="Copy sh snippet">Copy</button></div><pre><code id="doc-code-3"><span class="tok-kw">blood</span> <span class="tok-kw">check</span>
+<span class="tok-kw">blood</span> <span class="tok-kw">lint</span>
+<span class="tok-kw">blood</span> <span class="tok-kw">test</span> --engine vm</code></pre></div>
+<h2 id="doc-benchmarks-blood-v0026-pkg-v010-vs-rust-1101">Benchmarks (Blood <code>v0.0.26</code> / pkg <code>v0.1.0</code> vs Rust <code>1.101</code>)<a class="heading-anchor" href="#doc-benchmarks-blood-v0026-pkg-v010-vs-rust-1101" aria-label="Link to section">#</a></h2>
+<p>Measured on Linux x86_64 (AMD Ryzen 9 9950X3D, Ubuntu 24.04 Docker, Clang 18.1.3, LLD/<code>wasm-ld</code> 18.1.3, <code>rustc 1.101.0</code>, Node.js v22.24.0 V8, <code>wasm-opt</code> 108, <code>gzip -9 -n</code>) against <code>phonenumber</code> 0.3.10+9.0.33 using identical fixtures, identical FNV-1a 64-bit output checksums (<code>10806112247199027974</code>), ABBA interleaving, and <code>5×</code> liveness gates. Full harness and all 340 libraries: <a href="../benchmarks/"><code>Blood-Libs/benchmarks</code></a>.</p>
+<p><strong>Workload:</strong> Workload <code>337-phonenumber</code> — International Phone Number Parsing, Validation &amp; 4-Mode Formatting (<code>phonenumber</code>)</p>
+<div class="table-wrap"><table><thead><tr><th>Metric</th><th class="num">Blood <code>v0.0.26</code> (<code>0 unsafe</code>)</th><th class="num">Rust <code>1.101</code> (<code>lto=fat</code>)</th><th>Comparison</th></tr></thead><tbody><tr><td><strong>Native x86_64 speed</strong> (median, 15 ABBA)</td><td class="num">0.541 ms/call</td><td class="num">933.717 ms/call</td><td><strong>Blood 1725.59× faster</strong></td></tr><tr><td><strong>Native Peak RSS</strong> (<code>/usr/bin/time -v</code>)</td><td class="num">1704 KiB</td><td class="num">23572 KiB</td><td>-93%</td></tr><tr><td><strong>Native ELF binary</strong> (stripped release)</td><td class="num">302.8 KiB</td><td class="num">2943.2 KiB</td><td>-90%</td></tr><tr><td><strong>Release build time</strong> (cold)</td><td class="num">2.1s</td><td class="num">19.7s</td><td>9.4× faster Blood build</td></tr><tr><td><strong>WASM32 speed</strong> (Node V8, 0 host imports)</td><td class="num">1.043 ms/call</td><td class="num">1221.180 ms/call</td><td><strong>Blood 1170.27× faster</strong></td></tr><tr><td><strong>WASM32 <code>speed</code> size</strong> (raw / <code>gzip -9 -n</code>)</td><td class="num">172.2 KiB / <strong>75.6 KiB</strong></td><td class="num">2129.7 KiB / 582.1 KiB</td><td>-87% gzip</td></tr><tr><td><strong>WASM32 <code>size + wasm-opt -Oz</code></strong> (raw / gz)</td><td class="num">145.2 KiB / <strong>71.8 KiB</strong></td><td class="num">1770.3 KiB / 500.3 KiB</td><td>-86% gzip</td></tr><tr><td><strong>Native LLVM test suite</strong> (<code>--engine native</code>)</td><td class="num"><code>ok listed=0 picked=17 executed=17 passed=17 failed=0 skipped=0 refused=0</code> (1.20s)</td><td class="num">—</td><td>0 failed, 0 refused</td></tr></tbody></table></div>
+<blockquote><p><strong>Honest note:</strong> <strong>Blood is 1725.59× faster natively</strong> (<code>0.541 ms</code> vs <code>933.717 ms</code>) and <strong>Blood is 1170.27× faster in WASM32</strong> (-86% <code>Oz</code> gz), with <code>0 unsafe</code>, <code>caps: []</code>, -90% native ELF, and -93% Peak RSS.</p></blockquote>
+<h2 id="doc-license-attribution">License &amp; Attribution<a class="heading-anchor" href="#doc-license-attribution" aria-label="Link to section">#</a></h2>
+<p>Licensed under the <strong>Apache License, Version 2.0</strong> (<code>LICENSE</code>). Ported from <a href="https://github.com/whisperfish/rust-phonenumber" rel="noopener"><code>whisperfish/rust-phonenumber</code></a> <code>0.3.10+9.0.33</code> and Google <a href="https://github.com/google/libphonenumber" rel="noopener"><code>libphonenumber</code></a> <code>9.0.33</code>. See <a href="https://github.com/Blood-Libs/phonenumber/blob/main/NOTICE.md" rel="noopener"><code>NOTICE.md</code></a> for full attribution.</p></div>
+      </section>
+
+      
+    <section class="section" id="api">
+      <h2>API &amp; Modules</h2>
+      <p class="section-lead">12 Blood files, 4,156 LOC, 20 public functions, and 19 public types/constants extracted directly from <span class="mono">main</span>.</p>
+      
+      <div class="toolbar">
+        <div class="field field-search">
+          <label for="mod-search">Filter modules and symbols</label>
+          <input id="mod-search" class="input" type="search" placeholder="Search file path, pub fn, struct, enum..." autocomplete="off">
+        </div>
+      </div>
+      <div class="results-bar">
+        <span id="mod-count">Showing 11 of 11 files</span>
+      </div>
+      <div class="module-list" id="mod-list">
+        <details class="module-row" data-search="country.blood  pub const country_count pub const territory_count pub enum countryid"><summary><span class="mod-file">country.blood</span><span class="mod-meta mod-hide-sm">605 LOC</span><span class="mod-meta mod-hide-sm">3 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> COUNTRY_COUNT</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> TERRITORY_COUNT</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> CountryId</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/phonenumber/blob/main/country.blood" rel="noopener">View country.blood on GitHub</a></p></div></details><details class="module-row" data-search="formatter.blood pub fn format_into(number: phonenumber, mode: mode, mut out: std.bytes.bytes) pub fn format_fixed_into(number: phonenumberfixed, mode: mode, mut out: std.bytes.bytes) pub fn format(number: phonenumber, mode: mode) -&gt; str fails pub fn format_fixed(number: phonenumberfixed, mode: mode) -&gt; str fails "><summary><span class="mod-file">formatter.blood</span><span class="mod-meta mod-hide-sm">365 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">4 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> format_into(number: PhoneNumber, mode: Mode, <span class="tok-kw">mut</span> out: std.bytes.<span class="tok-type">Bytes</span>)</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> format_fixed_into(number: PhoneNumberFixed, mode: Mode, <span class="tok-kw">mut</span> out: std.bytes.<span class="tok-type">Bytes</span>)</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> format(number: PhoneNumber, mode: Mode) -&gt; <span class="tok-type">str</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> format_fixed(number: PhoneNumberFixed, mode: Mode) -&gt; <span class="tok-type">str</span> <span class="tok-kw">fails</span></li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/phonenumber/blob/main/formatter.blood" rel="noopener">View formatter.blood on GitHub</a></p></div></details><details class="module-row" data-search="meta_data.blood  "><summary><span class="mod-file">meta_data.blood</span><span class="mod-meta mod-hide-sm">91 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Internal or re-export module. Inspect full source on GitHub.</p><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/phonenumber/blob/main/meta_data.blood" rel="noopener">View meta_data.blood on GitHub</a></p></div></details><details class="module-row" data-search="metadata.blood pub fn is_valid_country_code(code: u16) -&gt; bool pub fn main_country_for_code(code: u16) -&gt; option&lt;countryid&gt; "><summary><span class="mod-file">metadata.blood</span><span class="mod-meta mod-hide-sm">278 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">2 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_country_code(code: <span class="tok-type">u16</span>) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> main_country_for_code(code: <span class="tok-type">u16</span>) -&gt; <span class="tok-type">Option</span>&lt;CountryId&gt;</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/phonenumber/blob/main/metadata.blood" rel="noopener">View metadata.blood on GitHub</a></p></div></details><details class="module-row" data-search="parser.blood pub fn parse_fixed(country: option&lt;countryid&gt;, input: str) -&gt; phonenumberfixed fails pub fn parse(country: option&lt;countryid&gt;, input: str) -&gt; phonenumber fails pub fn parse_str(input: str) -&gt; phonenumber fails "><summary><span class="mod-file">parser.blood</span><span class="mod-meta mod-hide-sm">370 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">3 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> parse_fixed(country: <span class="tok-type">Option</span>&lt;CountryId&gt;, input: <span class="tok-type">str</span>) -&gt; PhoneNumberFixed <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> parse(country: <span class="tok-type">Option</span>&lt;CountryId&gt;, input: <span class="tok-type">str</span>) -&gt; PhoneNumber <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> parse_str(input: <span class="tok-type">str</span>) -&gt; PhoneNumber <span class="tok-kw">fails</span></li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/phonenumber/blob/main/parser.blood" rel="noopener">View parser.blood on GitHub</a></p></div></details><details class="module-row" data-search="parser_extract.blood  "><summary><span class="mod-file">parser_extract.blood</span><span class="mod-meta mod-hide-sm">540 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Internal or re-export module. Inspect full source on GitHub.</p><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/phonenumber/blob/main/parser_extract.blood" rel="noopener">View parser_extract.blood on GitHub</a></p></div></details><details class="module-row" data-search="pattern.blood  pub struct captures"><summary><span class="mod-file">pattern.blood</span><span class="mod-meta mod-hide-sm">338 LOC</span><span class="mod-meta mod-hide-sm">1 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> Captures</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/phonenumber/blob/main/pattern.blood" rel="noopener">View pattern.blood on GitHub</a></p></div></details><details class="module-row" data-search="types.blood  pub const min_length_for_nsn pub const max_length_for_nsn pub const max_length_for_country_code pub const max_extension_len pub const max_carrier_len pub enum parseerror pub enum formaterror pub enum source pub struct countrycode pub struct nationalnumber pub enum type pub enum validation pub enum mode pub struct phonenumber pub struct phonenumberfixed"><summary><span class="mod-file">types.blood</span><span class="mod-meta mod-hide-sm">366 LOC</span><span class="mod-meta mod-hide-sm">15 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> MIN_LENGTH_FOR_NSN</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> MAX_LENGTH_FOR_NSN</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> MAX_LENGTH_FOR_COUNTRY_CODE</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> MAX_EXTENSION_LEN</li><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> MAX_CARRIER_LEN</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> ParseError</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> FormatError</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> Source</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> CountryCode</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> NationalNumber</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> Type</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> Validation</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> Mode</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> PhoneNumber</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> PhoneNumberFixed</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/phonenumber/blob/main/types.blood" rel="noopener">View types.blood on GitHub</a></p></div></details><details class="module-row" data-search="validator.blood pub fn is_viable(input: str) -&gt; bool pub fn is_valid(number: phonenumber) -&gt; bool pub fn is_valid_fixed(number: phonenumberfixed) -&gt; bool pub fn is_possible(number: phonenumber) -&gt; bool pub fn is_possible_fixed(number: phonenumberfixed) -&gt; bool pub fn is_possible_with_reason(number: phonenumber) -&gt; validation pub fn is_possible_fixed_with_reason(number: phonenumberfixed) -&gt; validation pub fn number_type(number: phonenumber) -&gt; type pub fn number_type_fixed(number: phonenumberfixed) -&gt; type pub fn country_id(number: phonenumber) -&gt; option&lt;countryid&gt; pub fn country_id_fixed(number: phonenumberfixed) -&gt; option&lt;countryid&gt; "><summary><span class="mod-file">validator.blood</span><span class="mod-meta mod-hide-sm">464 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">11 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_viable(input: <span class="tok-type">str</span>) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid(number: PhoneNumber) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_fixed(number: PhoneNumberFixed) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_possible(number: PhoneNumber) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_possible_fixed(number: PhoneNumberFixed) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_possible_with_reason(number: PhoneNumber) -&gt; Validation</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_possible_fixed_with_reason(number: PhoneNumberFixed) -&gt; Validation</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> number_type(number: PhoneNumber) -&gt; Type</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> number_type_fixed(number: PhoneNumberFixed) -&gt; Type</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> country_id(number: PhoneNumber) -&gt; <span class="tok-type">Option</span>&lt;CountryId&gt;</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> country_id_fixed(number: PhoneNumberFixed) -&gt; <span class="tok-type">Option</span>&lt;CountryId&gt;</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/phonenumber/blob/main/validator.blood" rel="noopener">View validator.blood on GitHub</a></p></div></details><details class="module-row" data-search="budget_property_tests.blood test suite"><summary><span class="mod-file">budget_property_tests.blood</span><span class="mod-meta mod-hide-sm">238 LOC</span><span class="mod-meta mod-hide-sm">Test suite</span><span class="mod-meta">0 tests</span></summary><div class="mod-body"><p style="margin:0;font-size:0.8125rem;">Verification test file. <a href="https://github.com/Blood-Libs/phonenumber/blob/main/budget_property_tests.blood" rel="noopener">View budget_property_tests.blood on GitHub</a></p></div></details><details class="module-row" data-search="phonenumber_tests.blood test suite"><summary><span class="mod-file">phonenumber_tests.blood</span><span class="mod-meta mod-hide-sm">501 LOC</span><span class="mod-meta mod-hide-sm">Test suite</span><span class="mod-meta">0 tests</span></summary><div class="mod-body"><p style="margin:0;font-size:0.8125rem;">Verification test file. <a href="https://github.com/Blood-Libs/phonenumber/blob/main/phonenumber_tests.blood" rel="noopener">View phonenumber_tests.blood on GitHub</a></p></div></details>
+      </div>
+    </section>
+
+      
+        <section class="section" id="changelog">
+          <h2>Changelog</h2>
+          <div class="prose"><h2 id="chg-v010-2026-12-31">v0.1.0 (2026-12-31)<a class="heading-anchor" href="#chg-v010-2026-12-31" aria-label="Link to section">#</a></h2>
+<ul><li>Initial pure Blood (<code>v0.0.26</code>) port of <code>phonenumber 0.3.10+9.0.33</code> (Google <code>libphonenumber</code> 9.0.33 metadata).</li><li>Complete coverage of all <strong>254 territories</strong> (all 245 CLDR ISO-3166 alpha-2 countries + all 9 non-geographical <code>001</code> calling codes) packed into ~108.5 KB of read-only static tables with O(1) calling-code lookup.</li><li>Zero-allocation precompiled digit-regex bytecode engine (<code>pattern.blood</code>) preserving exact leftmost-first greedy PCRE / Rust-<code>regex</code> semantics.</li><li>Full parser (<code>parse</code>, <code>parse_fixed</code>, <code>parse_str</code>): RFC 3966 <code>tel:</code> URIs (<code>;ext=</code>, <code>;phone-context=</code>, <code>;isub=</code>), vanity alpha-to-digit normalization, Unicode/fullwidth decimal digit normalization, IDD/international prefix stripping, national prefix &amp; carrier code transforms, and strict ITU-T E.164 length bounds.</li><li>Validator &amp; classifier (<code>is_viable</code>, <code>is_valid</code>, <code>is_possible</code>, <code>is_possible_with_reason</code>, <code>number_type</code>, <code>country_id</code>).</li><li>Formatter (<code>format</code>, <code>format_into</code>, <code>format_fixed</code>, <code>format_fixed_into</code>) across all 4 modes (<code>E164</code>, <code>International</code>, <code>National</code>, <code>Rfc3966</code>) with national prefix, carrier code, and preferred extension prefix rules.</li><li>Proven <code>@budget(max_heap_allocs: 0)</code> across all hot paths (<code>parse_fixed</code>, <code>is_viable</code>, <code>is_valid</code>, <code>is_possible</code>, <code>number_type</code>, <code>country_id</code>, <code>format_into</code>, <code>format_fixed_into</code>), plus <code>std.Tape</code> round-trip and hostile UTF-8 fuzz tests.</li></ul></div>
+        </section>
+
+      <section class="section" id="related">
+        <h2>Related Packages</h2>
+        <p class="section-lead">Category: Web, HTTP &amp; Email. Topics: blood, blood-lang, e164, libphonenumber, phonenumber, rfc3966, telecom, wasm32, zero-alloc.</p>
+        <div class="related-grid"><a class="pkg-card" href="../diameter-wire/"><div class="pkg-card-top"><span class="pkg-name">diameter-wire</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Zero-alloc RFC 6733 &amp; 3GPP Diameter AAA binary wire codec: 20B header, 150+ AVP dictionary, 4-level Grouped AVPs, NTP Time, IPv4/IPv6 Address &amp; SliceDiameterWriter</p></a><a class="pkg-card" href="../mail-parser/"><div class="pkg-card-top"><span class="pkg-name">mail-parser</span><span class="pkg-ver">v0.2.4</span></div><p class="pkg-desc">Fault-tolerant RFC 5322 / MIME / Multipart email parser</p></a><a class="pkg-card" href="../web-feeds/"><div class="pkg-card-top"><span class="pkg-name">web-feeds</span><span class="pkg-ver">v0.2.0</span></div><p class="pkg-desc">RSS/Atom/JSON Feed parser, RFC 9309 robots.txt, and Sitemap XML kit</p></a><a class="pkg-card" href="../whatwg-url/"><div class="pkg-card-top"><span class="pkg-name">whatwg-url</span><span class="pkg-ver">v0.2.0</span></div><p class="pkg-desc">WHATWG URL Living Standard, QueryPairs, percent-encoding, and IDNA/Punycode (100% WPT)</p></a><a class="pkg-card" href="../calcard/"><div class="pkg-card-top"><span class="pkg-name">calcard</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">RFC 5545 iCalendar and RFC 6350 vCard 3.0/4.0 streaming parser, builder, 75-octet UTF-8 folder, and jCal/jCard JSON bridge</p></a><a class="pkg-card" href="../uri-template/"><div class="pkg-card-top"><span class="pkg-name">uri-template</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">RFC 6570 URI Templates (Levels 1-4) compiler, expander, extractor/reverse matcher, and 100% official spec test coverage</p></a></div>
+        <nav class="pager" aria-label="Adjacent packages"><a href="../ammonia/"><span class="pager-dir">Previous package</span><span class="pager-name">ammonia</span></a><a class="next" href="../linkify/"><span class="pager-dir">Next package</span><span class="pager-name">linkify</span></a></nav>
+      </section>
+    </div>
+    
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Blood-Libs</strong>: pure Blood (<span class="mono">caps: []</span>, 0 unsafe, freestanding <span class="mono">wasm32-unknown-unknown</span>) libraries.
+        <br>Updated 2027-01-01. Package license: Apache-2.0.
+      </div>
+      <div class="footer-links">
+        <a href="../">Catalog</a>
+        <a href="../benchmarks/" >Benchmarks</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="https://github.com/Blood-Libs" rel="noopener">GitHub Org</a>
+      </div>
+    </div>
+  </footer>
+  <script src="./app.js" defer></script>
+</body>
+</html>

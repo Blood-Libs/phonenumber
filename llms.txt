@@ -28,3 +28,6 @@
 - `pattern.blood` (338 LOC, 0 pub fn, 1 pub types)
 - `types.blood` (366 LOC, 0 pub fn, 15 pub types)
 - `validator.blood` (464 LOC, 11 pub fn, 0 pub types)
+
+## Funding & Maintenance
+Blood-Libs is maintained and sponsored by Nerd Ofertas (https://nerdofertas.com/sobre, https://nerdofertas.com/).
